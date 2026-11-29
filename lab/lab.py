@@ -165,6 +165,11 @@ def check() -> int:
         print(f"  {name:<10} {summary}")
     reference = found.get("directory", Counter())
     without_spark = reference - spark_in.get("directory", Counter())
+    # A Spark job whose listener sent nothing leaves every source equal, so the
+    # comparison alone would pass; the first run of #8 did exactly that.
+    if "directory" in found and not spark_in.get("directory"):
+        failed = True
+        print(f"  the directory holds no events from the Spark job, {SPARK_APP}")
     for name, keys in found.items():
         expected = without_spark if name in SPARK_UNREACHED else reference
         if keys != expected:

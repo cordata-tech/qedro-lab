@@ -26,6 +26,8 @@ from pyspark.sql import functions as F
 #: picks the job's events out by it.
 APP = "acme_orders_lakehouse"
 ORDERS = "/warehouse/raw/orders.csv"
+#: Where the directory transport appends; counted before and after the run.
+EVENTS = "/events/directory/spark.jsonl"
 
 
 def _parent(variable: str) -> tuple[str, str, str] | None:
@@ -78,7 +80,16 @@ def _lineage(builder: SparkSession.Builder) -> SparkSession.Builder:
     return builder
 
 
+def _lines(path: str) -> int:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return sum(1 for _ in f)
+    except FileNotFoundError:
+        return 0
+
+
 def main() -> None:
+    before = _lines(EVENTS)
     builder = (
         SparkSession.builder.appName(APP)
         .master("local[2]")
@@ -110,6 +121,10 @@ def main() -> None:
     )
     daily.writeTo("lake.acme.orders_daily").createOrReplace()
     spark.stop()
+    # The listener logs a transport it cannot build and carries on, so a run can
+    # succeed and send nothing; that is a failure here, with Spark's log above it.
+    if _lines(EVENTS) == before:
+        raise SystemExit(f"openlineage-spark sent no events to {EVENTS}")
 
 
 if __name__ == "__main__":

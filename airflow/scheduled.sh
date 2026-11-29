@@ -21,5 +21,13 @@ for dag in acme_daily fund_feed; do
     sleep 10
   done
   echo "$dag $date: $state"
+  if [ "$state" != success ]; then
+    # A failed task's log is the only place its errors are: print the end of each.
+    for log in $(grep -rlE "Traceback|ERROR" "${AIRFLOW_HOME:-/opt/airflow}/logs/dag_id=$dag" 2>/dev/null \
+                 | grep -F "$date"); do
+      echo "--- $log"
+      tail -n 120 "$log"
+    done
+  fi
   [ "$state" = success ]
 done

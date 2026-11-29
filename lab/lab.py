@@ -248,10 +248,19 @@ def _versions() -> list[str]:
     return sorted(set(pins))
 
 
+def _directory_events() -> list[dict]:
+    """Every event in the directory: a file each from the Python client, a line each
+    in the Spark job's spark.jsonl, which the Java client appends to (#8)."""
+    events = []
+    for path in sorted(EVENTS.iterdir()):
+        events += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return events
+
+
 def capture(name: str, days: int) -> None:
     """Write the directory's events, ordered by time, with a README naming every
     version that produced them, in the shape qedro's `tests/fixtures/` uses."""
-    events = [json.loads(p.read_text()) for p in sorted(EVENTS.iterdir())]
+    events = _directory_events()
     events.sort(key=lambda e: (e["eventTime"], e["run"]["runId"], e["eventType"]))
     target = Path("/captures") / name
     target.mkdir(parents=True, exist_ok=False)
@@ -300,8 +309,8 @@ def _day(day: int) -> tuple[str, str, str]:
     """
     logical = (FIRST_DAY + timedelta(days=day - 1)).isoformat()
     times = []
-    for path in EVENTS.iterdir():
-        event = json.loads(path.read_text())
+    # The Spark job's events carry no Airflow facet and are passed over here.
+    for event in _directory_events():
         run = event["run"].get("facets", {}).get("airflow", {}).get("dagRun", {})
         if str(run.get("logical_date", "")).startswith(logical):
             times.append(event["eventTime"])

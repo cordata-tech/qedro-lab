@@ -4,13 +4,37 @@
 # same reason.
 FROM apache/airflow:3.4.0-python3.12
 
-COPY requirements-airflow.txt requirements-tools.txt requirements-pipeline-runtime.txt /tmp/
+COPY requirements-airflow.txt requirements-tools.txt requirements-pipeline-runtime.txt \
+     requirements-spark.txt /tmp/
 RUN pip install --no-cache-dir "apache-airflow==3.4.0" -r /tmp/requirements-airflow.txt
 
 USER root
-RUN python -m venv /opt/tools && python -m venv /opt/pipeline-runtime \
- && chown -R airflow: /opt/tools /opt/pipeline-runtime \
+# Java for Spark: 21, the one Debian 13 (trixie), this image's base, ships, as the
+# image's own label says (debian13); Spark 4.1 runs on it. curl fetches the jars.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openjdk-21-jre-headless curl \
+ && rm -rf /var/lib/apt/lists/*
+RUN python -m venv /opt/tools && python -m venv /opt/pipeline-runtime && python -m venv /opt/spark \
+ && chown -R airflow: /opt/tools /opt/pipeline-runtime /opt/spark \
  && mkdir -p /warehouse && chown airflow:0 /warehouse && chmod 2775 /warehouse
 USER airflow
 RUN /opt/tools/bin/pip install --no-cache-dir -r /tmp/requirements-tools.txt
 RUN /opt/pipeline-runtime/bin/pip install --no-cache-dir -r /tmp/requirements-pipeline-runtime.txt
+RUN /opt/spark/bin/pip install --no-cache-dir -r /tmp/requirements-spark.txt
+
+# The listener, Iceberg's runtime and AWS bundle, the Java client's S3 transport and
+# the Kafka client its Kafka transport needs (openlineage-java builds against 4.3.2),
+# into pyspark's own jars directory: one class loader for all of them, which Spark
+# asks for when a connector and the listener meet. Each is checked against the SHA-1
+# Maven Central publishes beside it. Versions as posted on qedro-lab#8.
+ARG MAVEN=https://repo1.maven.org/maven2
+RUN cd /opt/spark/lib/python3.12/site-packages/pyspark/jars && for jar in \
+      io/openlineage/openlineage-spark_2.13/1.55.0/openlineage-spark_2.13-1.55.0.jar \
+      io/openlineage/transports-s3/1.55.0/transports-s3-1.55.0.jar \
+      org/apache/iceberg/iceberg-spark-runtime-4.1_2.13/1.12.0/iceberg-spark-runtime-4.1_2.13-1.12.0.jar \
+      org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar \
+      org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar; do \
+      name="$(basename "$jar")"; \
+      curl -fsSL -o "$name" "$MAVEN/$jar"; \
+      echo "$(curl -fsSL "$MAVEN/$jar.sha1" | cut -c1-40)  $name" | sha1sum -c -; \
+    done

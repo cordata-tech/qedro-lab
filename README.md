@@ -23,14 +23,23 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Apache Airflow with its OpenLineage provider | 3.4.0, provider 2.21.0 | ACME's daily DAG |
 | dbt-core with dbt-postgres, through `dbt-ol` | 1.12.7, 1.11.0, openlineage-dbt 1.55.0 | ACME's CRM and billing models, run from the DAG |
 | art30-emit | 0.3.0 | a task that emits its own purpose and legal basis, and the fund feed's jobs with the code each ran |
+| Spark with openlineage-spark, in a venv of its own | 4.1.4 on Java 21, openlineage-spark 1.55.0 | ACME's lakehouse job, writing the day's orders into Iceberg tables, one read into the other |
+| Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3 |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
 | qedro, with its PDF extra | 0.35.0 | the reader under test, and what `lab records` writes with |
 
-Every emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
+Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
 composite transport sends each event to all six destinations. That is the
 arrangement qedro's [pilot guide](https://github.com/cordata-tech/qedro/blob/main/docs/pilot.md)
 recommends for keeping a copy of events beside an existing backend, so the lab tests
-the guide as well as the readers. MinIO is absent because it stopped publishing
+the guide as well as the readers.
+
+The Spark job sends its events through openlineage-spark's Java client, which reads no
+`openlineage.yml`, so its own composite transport is set in
+`lab/jobs/orders_lakehouse.py`: the directory, S3, Kafka and Marquez, as a Spark
+deployment would send them. The Java client has no Azure transport, and its GCS
+transport takes no endpoint, so Azurite and fake-gcs-server do not receive the Spark
+job's events, and `lab check` compares those two sources without them (#8). MinIO is absent because it stopped publishing
 community images; moto's server mode stands in for S3.
 
 ## Running it

@@ -48,6 +48,12 @@ SOURCES = {
     "azure": f"az://{BUCKET}/events/",
 }
 
+#: The Spark application of ACME's lakehouse job (#8): every job it sends is named
+#: after it. Its events go through the Java client, which has no Azure transport and
+#: no endpoint setting for GCS, so those two sources are compared without them.
+SPARK_APP = "acme_orders_lakehouse"
+SPARK_UNREACHED = ("gcs", "azure")
+
 
 def _filesystems() -> dict[str, fsspec.AbstractFileSystem]:
     """The emulators' filesystems, opened with the options openlineage.yml gives the
@@ -73,27 +79,32 @@ def setup() -> None:
             fs.mkdir(BUCKET)
             print(f"  created {name} bucket {BUCKET}")
     s3 = _filesystems()["s3"]
-    if not s3.exists("funds"):
-        s3.mkdir("funds")
-        print("  created s3 bucket funds")
+    # The fund feed's lineage, and the files of the lakehouse job's Iceberg tables.
+    for bucket in ("funds", "warehouse"):
+        if not s3.exists(bucket):
+            s3.mkdir(bucket)
+            print(f"  created s3 bucket {bucket}")
 
 
 def _key(event: dict) -> tuple[str, str, str]:
     return (event["run"]["runId"], event["eventType"], event["eventTime"])
 
 
-def _qedro(source: str) -> tuple[Counter[tuple[str, str, str]], str]:
+def _qedro(source: str) -> tuple[Counter[tuple[str, str, str]], Counter[tuple[str, str, str]], str]:
+    """Every event's key, those of the Spark job's events apart, and a summary."""
     from qedro import sources
 
     events, report = sources.read(source)
-    keys = Counter(
-        (e.run.run_id, e.event_type, e.event_time.isoformat() if e.event_time else "")
-        for e in events
-    )
-    return keys, f"{report.events} events, {report.skipped_records} skipped"
+
+    def key(e) -> tuple[str, str, str]:
+        return (e.run.run_id, e.event_type, e.event_time.isoformat() if e.event_time else "")
+
+    keys = Counter(key(e) for e in events)
+    spark = Counter(key(e) for e in events if e.job.name.startswith(SPARK_APP))
+    return keys, spark, f"{report.events} events, {report.skipped_records} skipped"
 
 
-def _kafka() -> tuple[Counter[tuple[str, str, str]], str]:
+def _kafka() -> tuple[Counter[tuple[str, str, str]], Counter[tuple[str, str, str]], str]:
     """Every event on the topic, read with a fresh group that never commits: reading
     must not move anyone's offsets, which is the read-only rule a reader would keep."""
     from confluent_kafka import Consumer, TopicPartition
@@ -115,7 +126,13 @@ def _kafka() -> tuple[Counter[tuple[str, str, str]], str]:
             raw.append(json.loads(message.value()))
     consumer.close()
     keys = Counter((r, t, _normalise(at)) for r, t, at in map(_key, raw))
-    return keys, f"{len(raw)} messages"
+    spark = Counter(
+        (r, t, _normalise(at))
+        for event in raw
+        if event["job"]["name"].startswith(SPARK_APP)
+        for r, t, at in [_key(event)]
+    )
+    return keys, spark, f"{len(raw)} messages"
 
 
 def _normalise(at: str) -> str:
@@ -129,28 +146,39 @@ def check() -> int:
 
     Compared with counts, not as sets: a source holding one event twice — a backend
     that stored a retried POST again — has to fail here rather than match.
+
+    The sources the Spark job's transports cannot reach (`SPARK_UNREACHED`) are
+    compared with the directory less the Spark job's events, and must hold none.
     """
     found: dict[str, Counter[tuple[str, str, str]]] = {}
+    spark_in: dict[str, Counter[tuple[str, str, str]]] = {}
     failed = False
     for name, source in [*SOURCES.items(), ("kafka", "kafka")]:
         try:
-            keys, summary = _kafka() if name == "kafka" else _qedro(source)
+            keys, spark, summary = _kafka() if name == "kafka" else _qedro(source)
         except Exception as error:
             print(f"  {name:<10} could not be read: {type(error).__name__}: {error}")
             failed = True
             continue
         found[name] = keys
+        spark_in[name] = spark
         print(f"  {name:<10} {summary}")
     reference = found.get("directory", Counter())
+    without_spark = reference - spark_in.get("directory", Counter())
     for name, keys in found.items():
-        if keys != reference:
+        expected = without_spark if name in SPARK_UNREACHED else reference
+        if keys != expected:
             failed = True
             print(
-                f"  {name} differs from the directory: {(reference - keys).total()} missing, "
-                f"{(keys - reference).total()} extra"
+                f"  {name} differs from the directory: {(expected - keys).total()} missing, "
+                f"{(keys - expected).total()} extra"
             )
     if not failed:
-        print(f"  every source holds the same {reference.total()} events")
+        print(
+            f"  every source holds the same {reference.total()} events, "
+            f"{', '.join(SPARK_UNREACHED)} without the Spark job's "
+            f"{(reference - without_spark).total()}"
+        )
     return 1 if failed else 0
 
 

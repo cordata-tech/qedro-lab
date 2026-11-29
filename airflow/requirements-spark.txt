@@ -1,0 +1,4 @@
+# Spark for ACME's lakehouse job (qedro-lab#8), in a virtualenv of its own as dbt and
+# pipeline-runtime are. 4.1 because Iceberg publishes no runtime for Spark 4.2 or 4.3
+# yet; the jars beside it are fetched by the Dockerfile.
+pyspark==4.1.4

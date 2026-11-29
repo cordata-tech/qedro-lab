@@ -22,6 +22,9 @@ x-versions:
   s3: &s3 motoserver/moto:5.2.5
   gcs: &gcs fsouza/fake-gcs-server:1.56.1
   azure: &azure mcr.microsoft.com/azure-storage/azurite:3.38.0
+  # Iceberg's REST catalog for ACME's lakehouse job (#8). 1.10.1 is the newest tagged
+  # image; it serves the job's 1.12.0 client, checked by a capture on #8.
+  iceberg-rest: &iceberg-rest apache/iceberg-rest-fixture:1.10.1@sha256:f7d679d30ac9c640bdeb2c015dff533cd3c8f1c7d491ebcb5d436f9a42db1d6f
   # The warehouse ACME transforms in: Postgres, the nearest free stand-in for
   # Redshift, which began as a fork of it.
   warehouse: &warehouse postgres:16.16
@@ -111,6 +114,23 @@ services:
       interval: 2s
       retries: 30
 
+  # The catalog keeps its tables in memory and their files in S3's `warehouse`
+  # bucket, which `lab setup` creates; the fixture turns CATALOG_* into catalog
+  # properties, `__` as `-` and `_` as `.`.
+  iceberg-rest:
+    image: *iceberg-rest
+    depends_on:
+      s3:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: lab
+      AWS_SECRET_ACCESS_KEY: lab
+      AWS_REGION: eu-central-1
+      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://s3:5000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+
   gcs:
     image: *gcs
     command: ["-scheme", "http", "-port", "4443", "-external-url", "http://gcs:4443", "-backend", "memory"]
@@ -149,6 +169,8 @@ services:
     user: "${AIRFLOW_UID:-50000}:0"
     depends_on: &airflow-depends
       s3:
+        condition: service_healthy
+      iceberg-rest:
         condition: service_healthy
       gcs:
         condition: service_started

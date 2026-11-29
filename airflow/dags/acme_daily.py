@@ -1,7 +1,8 @@
 """ACME's daily ELT: load raw data into the warehouse, transform it there, export.
 
-    load_raw ──> dbt_run ──┬──> daily_revenue
-                           └──> newsletter_export
+    load_raw ──┬──> dbt_run ──┬──> daily_revenue
+               │              └──> newsletter_export
+               └──> orders_lakehouse
     fraud_pipelines
 
 Each task reaches OpenLineage a different way, because a pilot's DAGs do:
@@ -14,6 +15,9 @@ Each task reaches OpenLineage a different way, because a pilot's DAGs do:
   SQL for its lineage, and nobody declares any.
 - `newsletter_export` runs under `art30-emit`, the one task that emits its own
   purpose and legal basis.
+- `orders_lakehouse` runs a Spark job with openlineage-spark, writing the day's orders
+  into Iceberg tables through a REST catalog, one read into the other (#8). The task's
+  run is its parent, so Spark's application sits under the task as dbt's run does.
 - `fraud_pipelines` runs pipeline-runtime's three example pipelines, which emit the
   `processing` facet, the provenance facet and resolved classification as they run.
   It shares nothing with the other tasks, as a second team's pipelines would not.
@@ -158,4 +162,13 @@ with DAG(
         append_env=True,
     )
 
+    # Spark's Java client takes its OpenLineage settings from the job, not from
+    # openlineage.yml (lab/jobs/orders_lakehouse.py); the parent comes as for dbt-ol.
+    lakehouse = BashOperator(
+        task_id="orders_lakehouse",
+        bash_command=f"{PARENT} /opt/spark/bin/python /lab/jobs/orders_lakehouse.py",
+        append_env=True,
+    )
+
     load >> transform >> [revenue, export]
+    load >> lakehouse

@@ -259,6 +259,162 @@
       ]
     },
     {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_orders_lakehouse.atomic_replace_table_as_select.acme_orders",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:///warehouse/raw/orders.csv"
+      ],
+      "unclassified": [
+        "file:///warehouse/raw/orders.csv",
+        "http://iceberg-rest:8181/acme.orders"
+      ],
+      "writes": [
+        "http://iceberg-rest:8181/acme.orders"
+      ]
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_orders_lakehouse.atomic_replace_table_as_select.acme_orders_daily",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "http://iceberg-rest:8181/acme.orders"
+      ],
+      "unclassified": [
+        "http://iceberg-rest:8181/acme.orders",
+        "http://iceberg-rest:8181/acme.orders_daily"
+      ],
+      "writes": [
+        "http://iceberg-rest:8181/acme.orders_daily"
+      ]
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_orders_lakehouse.collect_limit",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:///warehouse/raw/orders.csv"
+      ],
+      "unclassified": [
+        "file:///warehouse/raw/orders.csv"
+      ],
+      "writes": []
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_orders_lakehouse.deserialize_to_object",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:///warehouse/raw/orders.csv"
+      ],
+      "unclassified": [
+        "file:///warehouse/raw/orders.csv"
+      ],
+      "writes": []
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_orders_lakehouse.overwrite_by_expression.lake_acme_orders",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:///warehouse/raw/orders.csv"
+      ],
+      "unclassified": [
+        "file:///warehouse/raw/orders.csv",
+        "http://iceberg-rest:8181/acme.orders"
+      ],
+      "writes": [
+        "http://iceberg-rest:8181/acme.orders"
+      ]
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_orders_lakehouse.overwrite_by_expression.lake_acme_orders_daily",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "http://iceberg-rest:8181/acme.orders"
+      ],
+      "unclassified": [
+        "http://iceberg-rest:8181/acme.orders",
+        "http://iceberg-rest:8181/acme.orders_daily"
+      ],
+      "writes": [
+        "http://iceberg-rest:8181/acme.orders_daily"
+      ]
+    },
+    {
       "classification": [
         {
           "art30_item": "e",
@@ -602,6 +758,7 @@
   "complete": false,
   "earned": "every activity stands on emitted evidence",
   "reasons": [
-    "6 of 13 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven"
+    "6 of 19 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven",
+    "6 of 19 activities have no purpose or no legal basis from any source"
   ]
 }

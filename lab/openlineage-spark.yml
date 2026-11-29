@@ -7,6 +7,9 @@
 # transport, openlineage-spark 1.55.0 splits a Spark setting's dots into nested keys,
 # so Kafka's `bootstrap.servers` became `bootstrap: {servers: …}`, the composite could
 # not be built, and the listener sent nothing anywhere. In YAML the key stays whole.
+# Fixed upstream by OpenLineage PR #5117 (bcc7b97111f0, issue #4985), merged after
+# 1.55.0; from the first release that contains it, Spark settings would work again,
+# and this file can stay or go.
 #
 # The same destinations as openlineage.yml, apart from two the Java client cannot
 # reach: it has no Azure transport, and its GCS transport takes no endpoint.

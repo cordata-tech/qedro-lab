@@ -36,7 +36,9 @@ FUND_EVENTS = Path(os.environ.get("LAB_FUND_EVENTS", "/events/funds"))
 FUND_CONFIG = Path(__file__).parent / "funds.yaml"
 RECORDS = Path(os.environ.get("LAB_RECORDS", "/records"))
 CONFIG = Path(__file__).parent / "qedro.yaml"
-REPO = Path("/repo")
+REPO = Path(os.environ.get("LAB_REPO", "/repo"))
+#: Where `capture` writes a fixture; overridden to capture from a CI run's artifact.
+CAPTURES = Path(os.environ.get("LAB_CAPTURES", "/captures"))
 BUCKET = "openlineage"
 
 #: Each source as a pilot would pass it to qedro, beside the name the check prints.
@@ -236,9 +238,14 @@ def _versions() -> list[str]:
             pins.append(match.group(1))
     for name in ("airflow/Dockerfile", "airflow/requirements-airflow.txt",
                  "airflow/requirements-tools.txt", "airflow/requirements-pipeline-runtime.txt",
-                 "lab/requirements.txt"):  # fmt: skip
+                 "airflow/requirements-spark.txt", "lab/requirements.txt"):  # fmt: skip
         for line in (REPO / name).read_text().splitlines():
             line = line.strip()
+            # The Spark job's jars, fetched by the Dockerfile from Maven Central (#8).
+            jar = re.match(r"[\w./-]+/([\w.-]+)/([\d.]+)/\1-\2\.jar", line)
+            if jar:
+                pins.append(f"{jar.group(1)}=={jar.group(2)} (Maven Central)")
+                continue
             if line.startswith("RUN "):
                 continue
             if line.startswith("FROM "):
@@ -258,11 +265,20 @@ def _directory_events() -> list[dict]:
 
 
 def capture(name: str, days: int) -> None:
-    """Write the directory's events, ordered by time, with a README naming every
-    version that produced them, in the shape qedro's `tests/fixtures/` uses."""
-    events = _directory_events()
+    """Write the events of the first *days* days, ordered by time, with a README naming
+    every version that produced them, in the shape qedro's `tests/fixtures/` uses.
+
+    A directory holding more days, such as a CI run's artifact of the fortnight, is
+    cut at the last event of day *days*, which is how `lab records` bounds a day.
+    """
+    from datetime import datetime
+
+    # As datetimes: the Java client writes milliseconds and `Z`, the Python client
+    # microseconds and `+00:00`, so their strings do not sort together.
+    end = datetime.fromisoformat(_day(days)[2])
+    events = [e for e in _directory_events() if datetime.fromisoformat(e["eventTime"]) <= end]
     events.sort(key=lambda e: (e["eventTime"], e["run"]["runId"], e["eventType"]))
-    target = Path("/captures") / name
+    target = CAPTURES / name
     target.mkdir(parents=True, exist_ok=False)
     (target / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     jobs = sorted({f"{e['job']['namespace']}/{e['job']['name']}" for e in events})
@@ -270,10 +286,10 @@ def capture(name: str, days: int) -> None:
     job_lines = "\n".join(f"- `{j}`" for j in jobs)
     (target / "README.md").write_text(
         f"Real OpenLineage from qedro-lab, not hand-written.\n\n"
-        f"`events.jsonl` is {len(events)} events from {days} days of ACME's DAG, captured "
-        f"on {date.today().isoformat()} with `lab capture {name} --days {days}` after "
-        f"`scheduled.sh 1` to `scheduled.sh {days}` under Airflow's scheduler on a "
-        f"fresh stack, between "
+        f"`events.jsonl` is {len(events)} events from the first {days} days of ACME's DAG, "
+        f"`scheduled.sh 1` to `scheduled.sh {days}` under Airflow's scheduler on a fresh "
+        f"stack, written on {date.today().isoformat()} with `lab capture {name} --days "
+        f"{days}`, between "
         f"{events[0]['eventTime']} and {events[-1]['eventTime']}. Every name in it is "
         f"fictitious.\n\n## Versions\n\n{pins}\n\n## Jobs\n\n{job_lines}\n"
     )

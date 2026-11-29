@@ -23,8 +23,11 @@ for dag in acme_daily fund_feed; do
   echo "$dag $date: $state"
   if [ "$state" != success ]; then
     # A failed task's log is the only place its errors are: print the end of each.
-    for log in $(grep -rlE "Traceback|ERROR" "${AIRFLOW_HOME:-/opt/airflow}/logs/dag_id=$dag" 2>/dev/null \
-                 | grep -F "$date"); do
+    # Airflow 3 writes them as JSON lines with "level": "error", hence -i.
+    logs="${AIRFLOW_HOME:-/opt/airflow}/logs/dag_id=$dag"
+    found=$(grep -rliE '"level": ?"error"|traceback|exception' "$logs" 2>/dev/null | grep -F "$date" || true)
+    [ -n "$found" ] || find "$logs" -path "*$date*" -name "*.log" 2>/dev/null
+    for log in $found; do
       echo "--- $log"
       tail -n 120 "$log"
     done

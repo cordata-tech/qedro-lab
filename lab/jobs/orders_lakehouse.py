@@ -5,9 +5,10 @@ Run by the DAG's `orders_lakehouse` task with Spark 4.1 and openlineage-spark
 reads that into `acme.orders_daily`, so one table is read into the other, as on
 Databricks. Both are Iceberg tables in the lab's S3, named by the catalog.
 
-The listener sends its events through the Java client, which does not read
-openlineage.yml, so its transports are set here to the same destinations: the
-directory, S3, Kafka and Marquez. The Java client has no Azure transport, and its GCS
+The listener sends its events through the Java client, which cannot read
+openlineage.yml, so its transports are in openlineage-spark.yml beside it, named by
+OPENLINEAGE_CONFIG before Spark starts: the directory, S3, Kafka and Marquez. That
+file says why it is a file. The Java client has no Azure transport, and its GCS
 transport no endpoint setting, so neither Azurite nor the GCS emulator receives these
 events; `lab check` compares those two sources without them.
 
@@ -28,6 +29,8 @@ APP = "acme_orders_lakehouse"
 ORDERS = "/warehouse/raw/orders.csv"
 #: Where the directory transport appends; counted before and after the run.
 EVENTS = "/events/directory/spark.jsonl"
+#: The Java client's transports (openlineage.yml is the Python client's).
+CONFIG = "/lab/openlineage-spark.yml"
 
 
 def _parent(variable: str) -> tuple[str, str, str] | None:
@@ -41,30 +44,6 @@ def _lineage(builder: SparkSession.Builder) -> SparkSession.Builder:
     conf = {
         "spark.extraListeners": "io.openlineage.spark.agent.OpenLineageSparkListener",
         "spark.openlineage.namespace": "acme",
-        "spark.openlineage.transport.type": "composite",
-        # As openlineage.yml: a destination that refuses an event fails the run.
-        "spark.openlineage.transport.continueOnFailure": "false",
-        "spark.openlineage.transport.transports.directory.type": "file",
-        "spark.openlineage.transport.transports.directory.location": (
-            "/events/directory/spark.jsonl"
-        ),
-        "spark.openlineage.transport.transports.s3.type": "s3",
-        "spark.openlineage.transport.transports.s3.endpoint": "http://s3:5000",
-        "spark.openlineage.transport.transports.s3.bucketName": "openlineage",
-        "spark.openlineage.transport.transports.s3.fileNamePrefix": "events/spark/",
-        "spark.openlineage.transport.transports.kafka.type": "kafka",
-        "spark.openlineage.transport.transports.kafka.topicName": "openlineage.events",
-        "spark.openlineage.transport.transports.kafka.properties.bootstrap.servers": ("kafka:9092"),
-        "spark.openlineage.transport.transports.kafka.properties.key.serializer": (
-            "org.apache.kafka.common.serialization.StringSerializer"
-        ),
-        "spark.openlineage.transport.transports.kafka.properties.value.serializer": (
-            "org.apache.kafka.common.serialization.StringSerializer"
-        ),
-        "spark.openlineage.transport.transports.marquez.type": "http",
-        "spark.openlineage.transport.transports.marquez.url": "http://marquez:5000",
-        # As openlineage.yml's 120s: Marquez under emulation is slow to accept.
-        "spark.openlineage.transport.transports.marquez.timeoutInMillis": "120000",
     }
     for prefix, variable in (
         ("parent", "OPENLINEAGE_PARENT_ID"),
@@ -89,6 +68,8 @@ def _lines(path: str) -> int:
 
 
 def main() -> None:
+    # Read by the JVM pyspark starts, which inherits this process's environment.
+    os.environ["OPENLINEAGE_CONFIG"] = CONFIG
     before = _lines(EVENTS)
     builder = (
         SparkSession.builder.appName(APP)

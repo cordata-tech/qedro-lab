@@ -1,0 +1,37 @@
+# The OpenLineage configuration of ACME's lakehouse job (#8). openlineage-spark uses
+# the Java client, which cannot read openlineage.yml's Python spelling of the same
+# transports, so it has this file of its own, named by OPENLINEAGE_CONFIG when the job
+# starts Spark.
+#
+# A file rather than spark.openlineage.transport.* settings: inside a composite
+# transport, openlineage-spark 1.55.0 splits a Spark setting's dots into nested keys,
+# so Kafka's `bootstrap.servers` became `bootstrap: {servers: …}`, the composite could
+# not be built, and the listener sent nothing anywhere. In YAML the key stays whole.
+#
+# The same destinations as openlineage.yml, apart from two the Java client cannot
+# reach: it has no Azure transport, and its GCS transport takes no endpoint.
+transport:
+  type: composite
+  # As openlineage.yml: a destination that refuses an event fails the run.
+  continueOnFailure: false
+  transports:
+    directory:
+      type: file
+      location: /events/directory/spark.jsonl
+    s3:
+      type: s3
+      endpoint: http://s3:5000
+      bucketName: openlineage
+      fileNamePrefix: events/spark/
+    kafka:
+      type: kafka
+      topicName: openlineage.events
+      properties:
+        bootstrap.servers: kafka:9092
+        key.serializer: org.apache.kafka.common.serialization.StringSerializer
+        value.serializer: org.apache.kafka.common.serialization.StringSerializer
+    marquez:
+      type: http
+      url: http://marquez:5000
+      # As openlineage.yml's 120s: Marquez under emulation is slow to accept.
+      timeoutInMillis: 120000

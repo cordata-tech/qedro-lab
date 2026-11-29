@@ -26,7 +26,7 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Spark with openlineage-spark, in a venv of its own | 4.1.4 on Java 21, openlineage-spark 1.55.0 | ACME's lakehouse job, writing the day's orders into Iceberg tables, one read into the other |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3 |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
-| qedro, with its PDF extra | 0.35.0 | the reader under test, and what `lab records` writes with |
+| qedro, with its PDF extra | 0.36.0 | the reader under test, and what `lab records` writes with |
 
 Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
 composite transport sends each event to all six destinations. That is the
@@ -213,7 +213,7 @@ Each finding is fixed in the configuration, with its cause written beside the fi
   for adlfs. An emulator is not the cloud, so this tests qedro's reading code and
   fsspec, not a real bucket's permissions.
 
-Running Airflow found twelve more, none of them qedro's:
+Running Airflow found thirteen more, none of them qedro's:
 
 - **A slow first destination costs the copies events.** The composite transport sends
   in the order listed, and Airflow's provider stops an emission after
@@ -264,7 +264,6 @@ Running Airflow found twelve more, none of them qedro's:
   discovers every provider, and while Marquez ran its migrations under emulation that
   took longer than `[core] dagbag_import_timeout`'s 30 seconds, so day 1 failed before
   any task ran. The limit is 180 seconds.
-
 - **`airflow dags test` exits 0 when the DAG run fails.** `airflow/day.sh` reads the
   run's state back with `airflow dags state` and fails unless it is `success`; before
   that, a failed load reported success.
@@ -276,15 +275,35 @@ Running Airflow found twelve more, none of them qedro's:
 - **Marquez's first start on a fresh volume** runs its migrations under emulation and
   outlasted its healthcheck, failing `up --wait`; it has a five-minute start period.
 
+Adding Spark (#8) found six more:
+
+- **openlineage-spark 1.55.0 sent nothing through a composite transport holding
+  Kafka.** Given as Spark settings, `…transports.kafka.properties.bootstrap.servers`
+  was split at its dots into nested keys, Kafka's configuration could not be built,
+  the whole composite failed, and the listener threw on every event while the job
+  succeeded. The transports are YAML in `lab/openlineage-spark.yml`, where the key
+  stays whole. OpenLineage fixed it after 1.55.0 (PR #5117, issue #4985).
+- **The Java client cannot read `openlineage.yml`**, which is the Python client's
+  spelling of the same transports, and `OPENLINEAGE_CONFIG` names it for every Airflow
+  process. The job names its own file before Spark starts.
+- **The Java client reaches four of the six destinations.** It has no Azure transport,
+  and its GCS transport takes no endpoint, so neither emulator receives the Spark job's
+  events; `lab check` compares those two without them.
+- **A listener that cannot start fails silently.** The first CI run passed every check
+  with no Spark event in any source, because every source was equally empty. The job
+  now fails when it sent nothing, and so does `lab check`.
+- **The Java client appends to one file**, `spark.jsonl`, a line per event, where the
+  Python client writes a file per event; `lab records` and `capture` read both.
+- **Airflow 3.4.0's image is Debian 13**, not 12, so Java is 21; and its task logs are
+  JSON lines with `"level": "error"`, which `scheduled.sh` now prints for a failed day.
+
 ## What comes next
 
-- [#1](https://github.com/cordata-tech/qedro-lab/issues/1) warehouse shapes: Databricks
-  through Spark with Delta, BigQuery and Snowflake.
-- [#2](https://github.com/cordata-tech/qedro-lab/issues/2) captures for qedro's
-  fixtures, CI over a simulated fortnight, and Airflow under its scheduler.
-- [#3](https://github.com/cordata-tech/qedro-lab/issues/3) a scheduled erasure that
-  leaves one descendant behind on purpose.
-- A Kafka reader in qedro itself (cordata-tech/qedro#59), tested against this topic.
+- [#1](https://github.com/cordata-tech/qedro-lab/issues/1) warehouse shapes: Delta,
+  BigQuery and Snowflake. Spark writing through a catalog is #8's, done.
+- Iceberg's snapshots, for qedro's erasure record: an Iceberg table keeps erased rows
+  in its older snapshots until they are expired (cordata-tech/qedro#75). The lab's
+  `acme.orders` is the table to delete from and expire on a scenario day.
 
 ## Licence
 

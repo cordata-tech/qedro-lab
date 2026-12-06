@@ -2,7 +2,8 @@
 
     load_raw ──┬──> dbt_run ──┬──> daily_revenue
                │              └──> newsletter_export
-               └──> orders_lakehouse
+               ├──> orders_lakehouse
+               └──> customers_lakehouse
     fraud_pipelines
 
 Each task reaches OpenLineage a different way, because a pilot's DAGs do:
@@ -18,13 +19,17 @@ Each task reaches OpenLineage a different way, because a pilot's DAGs do:
 - `orders_lakehouse` runs a Spark job with openlineage-spark, writing the day's orders
   into Iceberg tables through a REST catalog, one read into the other (#8). The task's
   run is its parent, so Spark's application sits under the task as dbt's run does.
+- `customers_lakehouse` runs a second Spark job, keeping ACME's customers as a Delta
+  table with deletion vectors, erasing the scenario's customer from it and exporting
+  its history each day, for qedro's erasure record to read (qedro-lab#1).
 - `fraud_pipelines` runs pipeline-runtime's three example pipelines, which emit the
   `processing` facet, the provenance facet and resolved classification as they run.
   It shares nothing with the other tasks, as a second team's pipelines would not.
 
 The day's data comes from `generate.py`, chosen by the logical date, so
 `airflow dags test acme_daily 2026-11-03` is always day 2. Which dbt models run is
-chosen the same way, from the `dbt` lines of `/lab/scenario.yaml`.
+chosen the same way, from the `dbt` lines of `/lab/scenario.yaml`, and what the
+customers job erases from its `delta` lines.
 """
 
 from __future__ import annotations
@@ -65,6 +70,18 @@ def dbt_exclude(ds: str) -> str:
     return f"--exclude {' '.join(sorted(models))}" if models else ""
 
 
+def delta_env(ds: str) -> str:
+    """The customers job's environment for the day *ds*, from the scenario's `delta`
+    lines: every customer erased so far, those deleted today, and whether it purges."""
+    day = (date.fromisoformat(ds) - generate.START).days + 1
+    scenario = yaml.safe_load(Path("/lab/scenario.yaml").read_text()) or []
+    steps = [s for s in scenario if "delta" in s]
+    erased = [s["delta"]["delete"] for s in steps if "delete" in s["delta"] and s["day"] <= day]
+    today = [s["delta"]["delete"] for s in steps if "delete" in s["delta"] and s["day"] == day]
+    purge = any(s["delta"].get("purge") and s["day"] == day for s in steps)
+    return f"ERASED='{' '.join(erased)}' DELETE='{' '.join(today)}' PURGE={int(purge)}"
+
+
 def load_raw(logical_date: datetime, **_: object) -> None:
     """Write the day's raw files and load each into `raw.<table>`, replacing it."""
     day = (logical_date.date() - generate.START).days + 1
@@ -94,7 +111,7 @@ with DAG(
     schedule=None,
     catchup=False,
     tags=["acme"],
-    user_defined_macros={"dbt_exclude": dbt_exclude},
+    user_defined_macros={"dbt_exclude": dbt_exclude, "delta_env": delta_env},
 ):
     load = PythonOperator(
         task_id="load_raw",
@@ -170,5 +187,17 @@ with DAG(
         append_env=True,
     )
 
+    # The customers as a Delta table, whose history qedro's erasure record reads
+    # (lab/jobs/customers_lakehouse.py, qedro-lab#1); DS names the day's export.
+    customers = BashOperator(
+        task_id="customers_lakehouse",
+        bash_command=(
+            f"{PARENT} DS={{{{ ds }}}} {{{{ delta_env(ds) }}}} "
+            "/opt/spark/bin/python /lab/jobs/customers_lakehouse.py"
+        ),
+        append_env=True,
+    )
+
     load >> transform >> [revenue, export]
     load >> lakehouse
+    load >> customers

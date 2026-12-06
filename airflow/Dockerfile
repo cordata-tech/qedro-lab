@@ -26,13 +26,17 @@ RUN /opt/spark/bin/pip install --no-cache-dir -r /tmp/requirements-spark.txt
 # the Kafka client its Kafka transport needs (openlineage-java builds against 4.3.2),
 # into pyspark's own jars directory: one class loader for all of them, which Spark
 # asks for when a connector and the listener meet. Each is checked against the SHA-1
-# Maven Central publishes beside it. Versions as posted on qedro-lab#8.
+# Maven Central publishes beside it. Versions as posted on qedro-lab#8; Delta Lake
+# 4.4.1 for Spark 4.1 and its one runtime dependency, delta-storage, for ACME's
+# customers table, whose history qedro reads (qedro-lab#1, cordata-tech/qedro#81).
 ARG MAVEN=https://repo1.maven.org/maven2
 RUN cd /opt/spark/lib/python3.12/site-packages/pyspark/jars && for jar in \
       io/openlineage/openlineage-spark_2.13/1.55.0/openlineage-spark_2.13-1.55.0.jar \
       io/openlineage/transports-s3/1.55.0/transports-s3-1.55.0.jar \
       org/apache/iceberg/iceberg-spark-runtime-4.1_2.13/1.12.0/iceberg-spark-runtime-4.1_2.13-1.12.0.jar \
       org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar \
+      io/delta/delta-spark_4.1_2.13/4.4.1/delta-spark_4.1_2.13-4.4.1.jar \
+      io/delta/delta-storage/4.4.1/delta-storage-4.4.1.jar \
       org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar; do \
       name="$(basename "$jar")"; \
       curl -fsSL -o "$name" "$MAVEN/$jar"; \

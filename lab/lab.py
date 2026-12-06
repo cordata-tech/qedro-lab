@@ -36,6 +36,10 @@ FUND_EVENTS = Path(os.environ.get("LAB_FUND_EVENTS", "/events/funds"))
 FUND_CONFIG = Path(__file__).parent / "funds.yaml"
 RECORDS = Path(os.environ.get("LAB_RECORDS", "/records"))
 CONFIG = Path(__file__).parent / "qedro.yaml"
+#: Where the customers job exports its Delta table's history each day, and the key
+#: qedro gives the table from its `symlinks` (lab/jobs/customers_lakehouse.py).
+DELTA_HISTORY = Path(os.environ.get("LAB_DELTA_HISTORY", "/events/delta-history"))
+DELTA_TABLE = "file:/warehouse/delta/acme.customers"
 REPO = Path(os.environ.get("LAB_REPO", "/repo"))
 #: Where `capture` writes a fixture; overridden to capture from a CI run's artifact.
 CAPTURES = Path(os.environ.get("LAB_CAPTURES", "/captures"))
@@ -50,10 +54,11 @@ SOURCES = {
     "azure": f"az://{BUCKET}/events/",
 }
 
-#: The Spark application of ACME's lakehouse job (#8): every job it sends is named
-#: after it. Its events go through the Java client, which has no Azure transport and
-#: no endpoint setting for GCS, so those two sources are compared without them.
-SPARK_APP = "acme_orders_lakehouse"
+#: The Spark applications of ACME's lakehouse jobs, orders in Iceberg (#8) and
+#: customers in Delta (#1): every job each sends is named after it. Their events go
+#: through the Java client, which has no Azure transport and no endpoint setting for
+#: GCS, so those two sources are compared without them. A str.startswith tuple.
+SPARK_APP = ("acme_orders_lakehouse", "acme_customers_lakehouse")
 SPARK_UNREACHED = ("gcs", "azure")
 
 
@@ -171,7 +176,7 @@ def check() -> int:
     # comparison alone would pass; the first run of #8 did exactly that.
     if "directory" in found and not spark_in.get("directory"):
         failed = True
-        print(f"  the directory holds no events from the Spark job, {SPARK_APP}")
+        print(f"  the directory holds no events from the Spark jobs, {', '.join(SPARK_APP)}")
     for name, keys in found.items():
         expected = without_spark if name in SPARK_UNREACHED else reference
         if keys != expected:
@@ -460,6 +465,22 @@ def records(day: int) -> None:
             asked["erase"],
             "--since",
             _day(asked["day"])[1],
+        ]
+    # The customer the Delta job erased, from the day of its DELETE, read with the
+    # table's history as the job exported it that day (#1, cordata-tech/qedro#81, #89).
+    deleted = [s for s in _steps() if "delete" in s.get("delta", {}) and s["day"] <= day]
+    history = DELTA_HISTORY / logical
+    if deleted and history.is_dir():
+        fresh["erasure-delta.json"] = [
+            "erasure",
+            source,
+            *window,
+            "--dataset",
+            DELTA_TABLE,
+            "--since",
+            _day(deleted[-1]["day"])[1],
+            "--table-history",
+            str(history),
         ]
     for file, args in {**fresh, **frozen}.items():
         _build(target, file, frozen.get(file, args))

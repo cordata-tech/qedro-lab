@@ -41,6 +41,16 @@
 - day: 8
   dbt: {skip: billing_invoices}
 
+# The same customer erased from ACME's Delta copy of its customers (qedro-lab#1):
+# the DELETE on day 8 only marks the row with a deletion vector, so it stays in the
+# table's file, and erasure-delta.json says the purge is missing; day 9's REORG …
+# APPLY (PURGE) and VACUUM remove it, and the record says the files are gone
+# (cordata-tech/qedro#81, #89). The customer is never added back after day 8.
+- day: 8
+  delta: {delete: C0001}
+- day: 9
+  delta: {purge: true}
+
 # Erika approves the regenerated version, and it replaces the record in force.
 - day: 9
   sign: {record: ropa.next, as: Erika Mustermann, state: approved}

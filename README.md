@@ -23,7 +23,8 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Apache Airflow with its OpenLineage provider | 3.4.0, provider 2.21.0 | ACME's daily DAG |
 | dbt-core with dbt-postgres, through `dbt-ol` | 1.12.7, 1.11.0, openlineage-dbt 1.55.0 | ACME's CRM and billing models, run from the DAG |
 | art30-emit | 0.3.0 | a task that emits its own purpose and legal basis, and the fund feed's jobs with the code each ran |
-| Spark with openlineage-spark, in a venv of its own | 4.1.4 on Java 21, openlineage-spark 1.55.0 | ACME's lakehouse job, writing the day's orders into Iceberg tables, one read into the other |
+| Spark with openlineage-spark, in a venv of its own | 4.1.4 on Java 21, openlineage-spark 1.55.0 | ACME's lakehouse jobs: the day's orders into Iceberg tables, one read into the other, and the customers into a Delta table whose history is exported each day |
+| Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3 |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
 | qedro, with its PDF extra | 0.37.0 | the reader under test, and what `lab records` writes with |
@@ -34,12 +35,12 @@ arrangement qedro's [pilot guide](https://github.com/cordata-tech/qedro/blob/mai
 recommends for keeping a copy of events beside an existing backend, so the lab tests
 the guide as well as the readers.
 
-The Spark job sends its events through openlineage-spark's Java client, which reads no
-`openlineage.yml`, so its own composite transport is set in
-`lab/jobs/orders_lakehouse.py`: the directory, S3, Kafka and Marquez, as a Spark
+The Spark jobs send their events through openlineage-spark's Java client, which reads
+no `openlineage.yml`, so their own composite transport is set in
+`lab/openlineage-spark.yml`: the directory, S3, Kafka and Marquez, as a Spark
 deployment would send them. The Java client has no Azure transport, and its GCS
 transport takes no endpoint, so Azurite and fake-gcs-server do not receive the Spark
-job's events, and `lab check` compares those two sources without them (#8). MinIO is absent because it stopped publishing
+jobs' events, and `lab check` compares those two sources without them (#8). MinIO is absent because it stopped publishing
 community images; moto's server mode stands in for S3.
 
 ## Running it
@@ -88,8 +89,11 @@ A day is one run of the DAG in `airflow/dags/acme_daily.py`, with `airflow dags 
 at the logical date for that day, `day 1` being 2026-11-02:
 
 ```
-load_raw ──> dbt_run ──┬──> daily_revenue
-                       └──> newsletter_export
+load_raw ──┬──> dbt_run ──┬──> daily_revenue
+           │              └──> newsletter_export
+           ├──> orders_lakehouse
+           └──> customers_lakehouse
+fraud_pipelines
 ```
 
 Each task reaches OpenLineage a different way, because a pilot's DAGs do:
@@ -139,8 +143,8 @@ read it, so another situation is one more line:
 | 3 | 2026-11-04 | Max Mustermann sends the Art. 30 record for sign-off; Erika Mustermann approves it | `ropa.json` approved, by a second person |
 | 6 | 2026-11-07 | a new dbt model, `crm_customer_segments`, scores customers by spend | `status.json`: the signed record is stale, with one new activity |
 | 7 | 2026-11-08 | Max regenerates | `ropa.next.json` beside it, for sign-off, naming the new activity; `ropa.diff.json` says what changed since the approved version |
-| 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out | `erasure.json` names `billing_invoices` as not written since |
-| 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record | `ropa.json` approved again; the erasure has reached everything |
+| 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out, and the customers job deletes `C0001` from the Delta table | `erasure.json` names `billing_invoices` as not written since; `erasure-delta.json` says the row is still in the table's files, marked by a deletion vector, with no purge since |
+| 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record; the customers job purges and vacuums the Delta table | `ropa.json` approved again; the erasure has reached everything; `erasure-delta.json` says the files from before are gone |
 | 10 | 2026-11-11 | finance reclassifies `daily_revenue` from invoicing to financial reporting | the approved record is stale on that activity's purpose and legal basis |
 | 11 | 2026-11-12 | Erika regenerates | `ropa.next.json` for sign-off, prepared by Erika, with `ropa.diff.json` |
 | 12 | 2026-11-13 | four eyes switched off; Erika approves her own version | `ropa.json` approved with no second person |
@@ -299,8 +303,10 @@ Adding Spark (#8) found six more:
 
 ## What comes next
 
-- [#1](https://github.com/cordata-tech/qedro-lab/issues/1) warehouse shapes: Delta,
-  BigQuery and Snowflake. Spark writing through a catalog is #8's, done.
+- [#1](https://github.com/cordata-tech/qedro-lab/issues/1) warehouse shapes: BigQuery,
+  and a README note that Snowflake is captured from a trial account rather than
+  emulated (cordata-tech/qedro#78). Spark writing through a catalog is #8's, done, and
+  Delta with its history is `customers_lakehouse`.
 - Iceberg's snapshots, for qedro's erasure record: an Iceberg table keeps erased rows
   in its older snapshots until they are expired (cordata-tech/qedro#75). The lab's
   `acme.orders` is the table to delete from and expire on a scenario day.

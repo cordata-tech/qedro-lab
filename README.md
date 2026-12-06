@@ -27,7 +27,7 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3 |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
-| qedro, with its PDF extra | 0.37.0 | the reader under test, and what `lab records` writes with |
+| qedro, with its PDF extra | 0.40.0 | the reader under test, and what `lab records` writes with |
 
 Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
 composite transport sends each event to all six destinations. That is the
@@ -42,6 +42,15 @@ deployment would send them. The Java client has no Azure transport, and its GCS
 transport takes no endpoint, so Azurite and fake-gcs-server do not receive the Spark
 jobs' events, and `lab check` compares those two sources without them (#8). MinIO is absent because it stopped publishing
 community images; moto's server mode stands in for S3.
+
+Snowflake is not emulated here. No free emulator gives `dbt-ol` the names a real
+account does, `snowflake://<org>-<account>` and the case Snowflake folds identifiers
+to, so a Snowflake capture comes from a trial account instead, committed to qedro with
+a README naming its versions: `tests/fixtures/dbt-snowflake-1.12`, with the account's
+own tag views and `ACCESS_HISTORY` beside it (cordata-tech/qedro#78), from the probe in
+`cordata/snowflake-dbt-probe`. Databricks' Unity Catalog names come from real captures
+the same way (cordata-tech/qedro#77); the lab's Delta job stands in for its table
+history (#1).
 
 ## Running it
 

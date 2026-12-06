@@ -299,6 +299,20 @@ Adding Spark (#8) found six more:
   Python client writes a file per event; `lab records` and `capture` read both.
 - **Airflow 3.4.0's image is Debian 13**, not 12, so Java is 21; and its task logs are
   JSON lines with `"level": "error"`, which `scheduled.sh` now prints for a failed day.
+- **Two Spark jobs at once starved the scheduler** (#1). With the customers job beside
+  the orders job, day 1 stalled: each Spark driver took Spark's default quarter of the
+  VM's memory, both ran over 20 minutes on about 15 seconds of CPU and sent no event,
+  parsing `acme_daily.py` passed Airflow's 50-second limit again and again (60 to 252
+  seconds), and the scheduler lost the customers task's heartbeat and killed it. Alone,
+  the job ran in under a minute. Each driver is now capped at 1g and the customers job
+  runs after the orders job; the run that showed it shared the VM with another
+  project's Kubernetes cluster, which made it worse.
+- **Open-source Delta writes the history Databricks does.** Delta Lake 4.4.1 on Spark
+  4.1 records a `DELETE` with deletion vectors, the `VACUUM` that removes nothing before
+  a purge, the `REORG … APPLY (PURGE)` and the `VACUUM` after it as a Databricks SQL
+  warehouse did, so `erasure-delta.json` reads day 8 as still holding the row and day 9
+  as the files gone (cordata-tech/qedro#81, #89). Spark's in-memory catalog forgets the
+  table between days, so it has a location of its own.
 
 ## What comes next
 

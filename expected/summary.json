@@ -198,6 +198,106 @@
     },
     {
       "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_customers_lakehouse.collect_limit",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:///warehouse/raw/customers.csv"
+      ],
+      "unclassified": [
+        "file:///warehouse/raw/customers.csv"
+      ],
+      "writes": []
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_customers_lakehouse.create_table.acme_customers",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [],
+      "unclassified": [
+        "file:/warehouse/delta/acme.customers"
+      ],
+      "writes": [
+        "file:/warehouse/delta/acme.customers"
+      ]
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_customers_lakehouse.deserialize_to_object",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:///warehouse/raw/customers.csv"
+      ],
+      "unclassified": [
+        "file:///warehouse/raw/customers.csv"
+      ],
+      "writes": []
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_customers_lakehouse.execute_merge_into_command.customers",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:///warehouse/raw/customers.csv",
+        "file:/warehouse/delta/acme.customers"
+      ],
+      "unclassified": [
+        "file:///warehouse/raw/customers.csv",
+        "file:/warehouse/delta/acme.customers"
+      ],
+      "writes": [
+        "file:/warehouse/delta/acme.customers"
+      ]
+    },
+    {
+      "classification": [],
       "domain": "billing",
       "gaps": [
         "purpose came from the mapping file, not from an emitted facet",
@@ -758,7 +858,8 @@
   "complete": false,
   "earned": "every activity stands on emitted evidence",
   "reasons": [
-    "6 of 19 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven",
-    "6 of 19 activities have no purpose or no legal basis from any source"
+    "5 jobs read and write no datasets, and nothing says whether they process personal data: `acme/acme_customers_lakehouse.command_result`, `acme/acme_customers_lakehouse.execute_delete_command`, `acme/acme_customers_lakehouse.execute_delta_reorg_table_command`, `acme/acme_customers_lakehouse.execute_describe_delta_history_command`, `acme/acme_customers_lakehouse.execute_vacuum_table_command` \u2014 a rule in the mapping file can give a purpose and legal basis, or leave a job out with `out_of_scope`",
+    "6 of 23 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven",
+    "10 of 23 activities have no purpose or no legal basis from any source"
   ]
 }

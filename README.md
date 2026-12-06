@@ -91,8 +91,7 @@ at the logical date for that day, `day 1` being 2026-11-02:
 ```
 load_raw ──┬──> dbt_run ──┬──> daily_revenue
            │              └──> newsletter_export
-           ├──> orders_lakehouse
-           └──> customers_lakehouse
+           └──> orders_lakehouse ──> customers_lakehouse
 fraud_pipelines
 ```
 

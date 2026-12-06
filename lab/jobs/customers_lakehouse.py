@@ -103,6 +103,11 @@ def main() -> None:
     builder = (
         SparkSession.builder.appName(APP)
         .master("local[2]")
+        # A few dozen rows need little; Spark's default takes a quarter of the machine's
+        # memory per driver, and with two Spark jobs, dbt and Marquez in one VM the
+        # scheduler starved: DAG parsing passed its 50s limit and a task lost its
+        # heartbeat (qedro-lab#1, 2026-12-06).
+        .config("spark.driver.memory", "1g")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config(
             "spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"

@@ -2,8 +2,7 @@
 
     load_raw ──┬──> dbt_run ──┬──> daily_revenue
                │              └──> newsletter_export
-               ├──> orders_lakehouse
-               └──> customers_lakehouse
+               └──> orders_lakehouse ──> customers_lakehouse
     fraud_pipelines
 
 Each task reaches OpenLineage a different way, because a pilot's DAGs do:
@@ -199,5 +198,6 @@ with DAG(
     )
 
     load >> transform >> [revenue, export]
-    load >> lakehouse
-    load >> customers
+    # One Spark job at a time: two JVMs at once starved the scheduler's container of
+    # memory, so the customers job waits for the orders job (qedro-lab#1).
+    load >> lakehouse >> customers

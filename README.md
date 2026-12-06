@@ -325,10 +325,10 @@ Adding Spark (#8) found six more:
 
 ## What comes next
 
-- [#1](https://github.com/cordata-tech/qedro-lab/issues/1) warehouse shapes: BigQuery,
-  and a README note that Snowflake is captured from a trial account rather than
-  emulated (cordata-tech/qedro#78). Spark writing through a catalog is #8's, done, and
-  Delta with its history is `customers_lakehouse`.
+- [#1](https://github.com/cordata-tech/qedro-lab/issues/1) warehouse shapes: whether
+  BigQuery joins, decided when a design partner needs it. Spark writing through a
+  catalog is #8's, done; Delta with its history is `customers_lakehouse`; Snowflake is
+  captured from a trial account (above).
 - Iceberg's snapshots, day by day, as `customers_lakehouse` does for Delta. qedro reads
   an Iceberg table's `metadata.json` with `--table-metadata` since 0.37.0
   (cordata-tech/qedro#75), tested against one capture; the lab's `acme.orders` is the

@@ -320,9 +320,11 @@ Adding Spark (#8) found six more:
   and a README note that Snowflake is captured from a trial account rather than
   emulated (cordata-tech/qedro#78). Spark writing through a catalog is #8's, done, and
   Delta with its history is `customers_lakehouse`.
-- Iceberg's snapshots, for qedro's erasure record: an Iceberg table keeps erased rows
-  in its older snapshots until they are expired (cordata-tech/qedro#75). The lab's
-  `acme.orders` is the table to delete from and expire on a scenario day.
+- Iceberg's snapshots, day by day, as `customers_lakehouse` does for Delta. qedro reads
+  an Iceberg table's `metadata.json` with `--table-metadata` since 0.37.0
+  (cordata-tech/qedro#75), tested against one capture; the lab's `acme.orders` is the
+  table to delete a customer's orders from on a scenario day, expire its snapshots on a
+  later one, and export its metadata each day for an `erasure-iceberg.json`.
 
 ## Licence
 

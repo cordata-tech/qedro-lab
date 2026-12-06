@@ -27,7 +27,7 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3 |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
-| qedro, with its PDF extra | 0.40.0 | the reader under test, and what `lab records` writes with |
+| qedro, with its PDF extra | 0.41.0 | the reader under test, and what `lab records` writes with |
 
 Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
 composite transport sends each event to all six destinations. That is the
@@ -64,7 +64,8 @@ docker compose run --rm lab check                        # every source read bac
 docker compose run --rm lab summary                      # what the record says, minus run ids
 docker compose run --rm lab capture <name> --days 2      # the events as a fixture for qedro
 docker compose run --rm lab records --day 2              # day 2's records, as a nightly job
-docker compose --profile run --profile scheduler down -v # everything, including stored events
+docker compose --profile run --profile scheduler down -v # the containers and their volumes
+rm -rf events/* records/*                                # the events and records, bind-mounted
 ```
 
 `lab records --day N` writes what a partner's nightly job would into `records/<date>/`:
@@ -151,7 +152,7 @@ read it, so another situation is one more line:
 | 3 | 2026-11-04 | Max Mustermann sends the Art. 30 record for sign-off; Erika Mustermann approves it | `ropa.json` approved, by a second person |
 | 6 | 2026-11-07 | a new dbt model, `crm_customer_segments`, scores customers by spend | `status.json`: the signed record is stale, with one new activity |
 | 7 | 2026-11-08 | Max regenerates | `ropa.next.json` beside it, for sign-off, naming the new activity; `ropa.diff.json` says what changed since the approved version |
-| 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out, and the customers job deletes `C0001` from the Delta table | `erasure.json` names `billing_invoices` as not written since; `erasure-delta.json` says the row is still in the table's files, marked by a deletion vector, with no purge since |
+| 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out, and the customers job deletes `C0001` from the Delta table | `erasure.json` names `billing_invoices` as not written since; `erasure-delta.json` takes the erasure's instant from that `DELETE` in the table's history, and says the row is still in the table's files, marked by a deletion vector, with no purge since |
 | 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record; the customers job purges and vacuums the Delta table | `ropa.json` approved again; the erasure has reached everything; `erasure-delta.json` says the files from before are gone |
 | 10 | 2026-11-11 | finance reclassifies `daily_revenue` from invoicing to financial reporting | the approved record is stale on that activity's purpose and legal basis |
 | 11 | 2026-11-12 | Erika regenerates | `ropa.next.json` for sign-off, prepared by Erika, with `ropa.diff.json` |
@@ -321,7 +322,10 @@ Adding Spark (#8) found six more:
   a purge, the `REORG … APPLY (PURGE)` and the `VACUUM` after it as a Databricks SQL
   warehouse did, so `erasure-delta.json` reads day 8 as still holding the row and day 9
   as the files gone (cordata-tech/qedro#81, #89). Spark's in-memory catalog forgets the
-  table between days, so it has a location of its own.
+  table between days, so it has a location of its own. Since qedro 0.41.0 the record
+  takes its instant from that `DELETE` rather than from `--since` (cordata-tech/qedro#82),
+  and withholds the mark only because no job in the lab reads the Delta table, so it
+  has no descendants to show written since.
 
 ## What comes next
 

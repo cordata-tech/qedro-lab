@@ -10,7 +10,13 @@ customer erased is never added back. The DAG reads those lines, as it reads the 
 ones, and passes them as ERASED, DELETE and PURGE, since this job's venv holds pyspark
 alone (`airflow/requirements-spark.txt`).
 
-After the day's writes it runs `VACUUM` and exports `DESCRIBE HISTORY` to
+After the day's writes it rewrites a report read from the table, customers per city
+as Parquet at /warehouse/reports/customers_by_city, so an erasure on the table has a
+descendant written after it: Parquet keeps no earlier version, and an overwrite is
+what openlineage-spark reports as a `lifecycleStateChange` of `OVERWRITE`, so qedro
+counts the report as rebuilt (cordata-tech/qedro#82). Without it nothing read the
+table, and its erasure could never earn the mark. Then it runs `VACUUM` and exports
+`DESCRIBE HISTORY` to
 /events/delta-history/<date>/acme.customers.history.json, named as qedro keys the
 table from its `symlinks` (`file:/warehouse/delta` + `acme.customers`), for
 `qedro erasure --table-history` (cordata-tech/qedro#81, #89). Open-source Delta writes
@@ -41,6 +47,7 @@ CUSTOMERS = "/warehouse/raw/customers.csv"
 WAREHOUSE = "/warehouse/delta"
 TABLE = "acme.customers"
 HISTORY = Path("/events/delta-history")
+REPORT = "/warehouse/reports/customers_by_city"
 EVENTS = "/events/directory/spark.jsonl"
 CONFIG = "/lab/openlineage-spark.yml"
 
@@ -155,6 +162,8 @@ def main() -> None:
         spark.sql(f"DELETE FROM {TABLE} WHERE customer_id IN ({listed})")
     if purge:
         spark.sql(f"REORG TABLE {TABLE} APPLY (PURGE)")
+    # The day's report, read from the table after its writes; see the docstring.
+    spark.table(TABLE).groupBy("city").count().coalesce(1).write.mode("overwrite").parquet(REPORT)
     # Past the one-second retention, so VACUUM may remove what the day's writes replaced.
     time.sleep(2)
     spark.sql(f"VACUUM {TABLE}")

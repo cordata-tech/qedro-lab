@@ -203,6 +203,33 @@
         "no purpose declared",
         "no legal basis declared"
       ],
+      "job": "acme/acme_customers_lakehouse.adaptive_spark_plan.reports_customers_by_city",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "file:/warehouse/delta/acme.customers"
+      ],
+      "unclassified": [
+        "file:///warehouse/reports/customers_by_city",
+        "file:/warehouse/delta/acme.customers"
+      ],
+      "writes": [
+        "file:///warehouse/reports/customers_by_city"
+      ]
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
       "job": "acme/acme_customers_lakehouse.collect_limit",
       "legal_basis": {
         "provenance": "absent",
@@ -859,7 +886,7 @@
   "earned": "every activity stands on emitted evidence",
   "reasons": [
     "5 jobs read and write no datasets, and nothing says whether they process personal data: `acme/acme_customers_lakehouse.command_result`, `acme/acme_customers_lakehouse.execute_delete_command`, `acme/acme_customers_lakehouse.execute_delta_reorg_table_command`, `acme/acme_customers_lakehouse.execute_describe_delta_history_command`, `acme/acme_customers_lakehouse.execute_vacuum_table_command` \u2014 a rule in the mapping file can give a purpose and legal basis, or leave a job out with `out_of_scope`",
-    "6 of 23 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven",
-    "10 of 23 activities have no purpose or no legal basis from any source"
+    "6 of 24 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven",
+    "11 of 24 activities have no purpose or no legal basis from any source"
   ]
 }

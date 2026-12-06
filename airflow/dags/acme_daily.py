@@ -19,8 +19,9 @@ Each task reaches OpenLineage a different way, because a pilot's DAGs do:
   into Iceberg tables through a REST catalog, one read into the other (#8). The task's
   run is its parent, so Spark's application sits under the task as dbt's run does.
 - `customers_lakehouse` runs a second Spark job, keeping ACME's customers as a Delta
-  table with deletion vectors, erasing the scenario's customer from it and exporting
-  its history each day, for qedro's erasure record to read (qedro-lab#1).
+  table with deletion vectors, erasing the scenario's customer from it, rewriting a
+  customers-per-city report from it and exporting its history each day, for qedro's
+  erasure record to read (qedro-lab#1).
 - `fraud_pipelines` runs pipeline-runtime's three example pipelines, which emit the
   `processing` facet, the provenance facet and resolved classification as they run.
   It shares nothing with the other tasks, as a second team's pipelines would not.

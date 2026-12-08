@@ -10,9 +10,12 @@ RUN pip install --no-cache-dir "apache-airflow==3.4.0" -r /tmp/requirements-airf
 
 USER root
 # Java for Spark: 21, the one Debian 13 (trixie), this image's base, ships, as the
-# image's own label says (debian13); Spark 4.1 runs on it. curl fetches the jars.
+# image's own label says (debian13); Spark 4.1 runs on it. curl, which fetches the
+# jars, comes with the image and is not asked for here: the image prefers Docker's
+# dhi.io packages, and on 2026-12-08 dhi.io's curl +dhi2 needed a libssl 3.5.10 it
+# did not have, so asking for curl, and with it that upgrade, failed the build.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openjdk-21-jre-headless curl \
+ && apt-get install -y --no-install-recommends openjdk-21-jre-headless \
  && rm -rf /var/lib/apt/lists/*
 RUN python -m venv /opt/tools && python -m venv /opt/pipeline-runtime && python -m venv /opt/spark \
  && chown -R airflow: /opt/tools /opt/pipeline-runtime /opt/spark \

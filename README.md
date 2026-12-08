@@ -27,7 +27,7 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3 |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
-| qedro, with its PDF extra | 0.41.1 | the reader under test, and what `lab records` writes with |
+| qedro, with its PDF extra | 0.42.0 | the reader under test, and what `lab records` writes with |
 
 Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
 composite transport sends each event to all six destinations. That is the
@@ -325,7 +325,7 @@ Adding Spark (#8) found six more:
   table between days, so it has a location of its own. Since qedro 0.41.0 the record
   takes its instant from that `DELETE` rather than from `--since` (cordata-tech/qedro#82).
   The customers job also writes a report by city from the table each day, which gives
-  the erasure a descendant to measure, so with qedro 0.41.1 `erasure-delta.json` earns
+  the erasure a descendant to measure, so since qedro 0.41.1 `erasure-delta.json` earns
   the mark on day 9, when the report has been rebuilt since the `DELETE` and the history
   shows the files gone, and withholds it on day 8, when the deletion vector still marks
   the row in the table's files.

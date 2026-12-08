@@ -23,7 +23,7 @@ import subprocess
 import sys
 import uuid
 from collections import Counter
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import fsspec
@@ -40,6 +40,10 @@ CONFIG = Path(__file__).parent / "qedro.yaml"
 #: qedro gives the table from its `symlinks` (lab/jobs/customers_lakehouse.py).
 DELTA_HISTORY = Path(os.environ.get("LAB_DELTA_HISTORY", "/events/delta-history"))
 DELTA_TABLE = "file:/warehouse/delta/acme.customers"
+#: Where the orders job exports its Iceberg tables' metadata each day, and the key
+#: qedro gives `acme.orders` from its `symlinks` (lab/jobs/orders_lakehouse.py, #10).
+ICEBERG_METADATA = Path(os.environ.get("LAB_ICEBERG_METADATA", "/events/iceberg-metadata"))
+ICEBERG_TABLE = "http://iceberg-rest:8181/acme.orders"
 REPO = Path(os.environ.get("LAB_REPO", "/repo"))
 #: Where `capture` writes a fixture; overridden to capture from a CI run's artifact.
 CAPTURES = Path(os.environ.get("LAB_CAPTURES", "/captures"))
@@ -60,6 +64,16 @@ SOURCES = {
 #: GCS, so those two sources are compared without them. A str.startswith tuple.
 SPARK_APP = ("acme_orders_lakehouse", "acme_customers_lakehouse")
 SPARK_UNREACHED = ("gcs", "azure")
+#: The sources the Spark jobs reach through the Java client's S3 transport, which
+#: names each object after the event's time in epoch milliseconds
+#: (`<fileNamePrefix><millis>.json`, S3Transport in openlineage-java 1.55.0), so of two
+#: events in the same millisecond the second overwrites the first. The Iceberg job's
+#: first MERGE sent two RUNNING events of one run with the same eventTime, and S3 kept
+#: one of them (qedro-lab#10). Such a source must hold exactly one event of each
+#: millisecond the directory holds several Spark events in; anything else is a
+#: difference as before.
+SPARK_PER_MILLISECOND = ("s3",)
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _filesystems() -> dict[str, fsspec.AbstractFileSystem]:
@@ -143,9 +157,41 @@ def _kafka() -> tuple[Counter[tuple[str, str, str]], Counter[tuple[str, str, str
 
 
 def _normalise(at: str) -> str:
-    from datetime import datetime
-
     return datetime.fromisoformat(at).isoformat()
+
+
+def _millisecond(key: tuple[str, str, str]) -> int:
+    """The event's time as the Java S3 transport names its object: epoch milliseconds,
+    the microseconds cut off as Instant.toEpochMilli does."""
+    return (datetime.fromisoformat(key[2]) - EPOCH) // timedelta(milliseconds=1)
+
+
+def _one_per_millisecond(
+    spark: Counter[tuple[str, str, str]], held: Counter[tuple[str, str, str]]
+) -> tuple[Counter[tuple[str, str, str]], int]:
+    """The Spark events a `SPARK_PER_MILLISECOND` source should hold, given the
+    directory's `spark` and the Spark events the source `held`, and how many of the
+    directory's events the transport's naming overwrote.
+
+    Of a millisecond the directory holds several Spark events in, the source is
+    expected to hold the one it does, when it holds exactly one and that one is among
+    them; otherwise all of them, so a missing or a foreign event still shows."""
+    in_directory: dict[int, Counter[tuple[str, str, str]]] = {}
+    for key, count in spark.items():
+        in_directory.setdefault(_millisecond(key), Counter())[key] += count
+    in_source: dict[int, Counter[tuple[str, str, str]]] = {}
+    for key, count in held.items():
+        in_source.setdefault(_millisecond(key), Counter())[key] += count
+    expected: Counter[tuple[str, str, str]] = Counter()
+    overwritten = 0
+    for millisecond, events in in_directory.items():
+        kept = in_source.get(millisecond, Counter())
+        if events.total() > 1 and kept.total() == 1 and next(iter(kept)) in events:
+            expected += kept
+            overwritten += events.total() - 1
+        else:
+            expected += events
+    return expected, overwritten
 
 
 def check() -> int:
@@ -155,7 +201,10 @@ def check() -> int:
     that stored a retried POST again — has to fail here rather than match.
 
     The sources the Spark job's transports cannot reach (`SPARK_UNREACHED`) are
-    compared with the directory less the Spark job's events, and must hold none.
+    compared with the directory less the Spark job's events, and must hold none. Those
+    that keep one Spark event per millisecond (`SPARK_PER_MILLISECOND`) are compared
+    with the directory less the Spark events their object names overwrote, and the
+    check says how many those were.
     """
     found: dict[str, Counter[tuple[str, str, str]]] = {}
     spark_in: dict[str, Counter[tuple[str, str, str]]] = {}
@@ -177,8 +226,20 @@ def check() -> int:
     if "directory" in found and not spark_in.get("directory"):
         failed = True
         print(f"  the directory holds no events from the Spark jobs, {', '.join(SPARK_APP)}")
+    overwrote: list[str] = []
     for name, keys in found.items():
         expected = without_spark if name in SPARK_UNREACHED else reference
+        if name in SPARK_PER_MILLISECOND:
+            spark, overwritten = _one_per_millisecond(
+                spark_in.get("directory", Counter()), spark_in[name]
+            )
+            expected = without_spark + spark
+            if overwritten:
+                overwrote.append(name)
+                print(
+                    f"  {name} keeps one Spark event per millisecond, the Java client's "
+                    f"object name: {overwritten} overwritten by another in the same one"
+                )
         if keys != expected:
             failed = True
             print(
@@ -190,6 +251,7 @@ def check() -> int:
             f"  every source holds the same {reference.total()} events, "
             f"{', '.join(SPARK_UNREACHED)} without the Spark job's "
             f"{(reference - without_spark).total()}"
+            + (f", {', '.join(overwrote)} less those overwritten" if overwrote else "")
         )
     return 1 if failed else 0
 
@@ -481,6 +543,22 @@ def records(day: int) -> None:
             _day(deleted[-1]["day"])[1],
             "--table-history",
             str(history),
+        ]
+    # The same customer's orders, erased from the Iceberg table, read with both tables'
+    # metadata as the orders job exported it that day (#10, cordata-tech/qedro#91).
+    dropped = [s for s in _steps() if "delete" in s.get("iceberg", {}) and s["day"] <= day]
+    metadata = ICEBERG_METADATA / logical
+    if dropped and metadata.is_dir():
+        fresh["erasure-iceberg.json"] = [
+            "erasure",
+            source,
+            *window,
+            "--dataset",
+            ICEBERG_TABLE,
+            "--since",
+            _day(dropped[-1]["day"])[1],
+            "--table-metadata",
+            str(metadata),
         ]
     for file, args in {**fresh, **frozen}.items():
         _build(target, file, frozen.get(file, args))

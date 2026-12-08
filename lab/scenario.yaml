@@ -51,6 +51,17 @@
 - day: 9
   delta: {purge: true}
 
+# And from ACME's Iceberg orders (#10): the DELETE on day 8 commits a snapshot that
+# erasure-iceberg.json takes as the erasure's instant (cordata-tech/qedro#91), and
+# both acme.orders and acme.orders_daily still keep a snapshot from before it, so the
+# mark is withheld; day 9's expire_snapshots, of every snapshot older than the
+# DELETE's, leaves neither with one and keeps the DELETE's own, and the record earns
+# the mark. The customer's orders are never added back after day 8.
+- day: 8
+  iceberg: {delete: C0001}
+- day: 9
+  iceberg: {expire: true}
+
 # Erika approves the regenerated version, and it replaces the record in force.
 - day: 9
   sign: {record: ropa.next, as: Erika Mustermann, state: approved}

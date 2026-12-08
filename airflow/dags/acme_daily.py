@@ -16,8 +16,10 @@ Each task reaches OpenLineage a different way, because a pilot's DAGs do:
 - `newsletter_export` runs under `art30-emit`, the one task that emits its own
   purpose and legal basis.
 - `orders_lakehouse` runs a Spark job with openlineage-spark, writing the day's orders
-  into Iceberg tables through a REST catalog, one read into the other (#8). The task's
-  run is its parent, so Spark's application sits under the task as dbt's run does.
+  into Iceberg tables through a REST catalog, one read into the other (#8), erasing the
+  scenario's customer's orders and exporting each table's metadata each day, for
+  qedro's erasure record to read (qedro-lab#10). The task's run is its parent, so
+  Spark's application sits under the task as dbt's run does.
 - `customers_lakehouse` runs a second Spark job, keeping ACME's customers as a Delta
   table with deletion vectors, erasing the scenario's customer from it, rewriting a
   customers-per-city report from it and exporting its history each day, for qedro's
@@ -28,8 +30,9 @@ Each task reaches OpenLineage a different way, because a pilot's DAGs do:
 
 The day's data comes from `generate.py`, chosen by the logical date, so
 `airflow dags test acme_daily 2026-11-03` is always day 2. Which dbt models run is
-chosen the same way, from the `dbt` lines of `/lab/scenario.yaml`, and what the
-customers job erases from its `delta` lines.
+chosen the same way, from the `dbt` lines of `/lab/scenario.yaml`, what the
+customers job erases from its `delta` lines, and what the orders job erases from its
+`iceberg` lines.
 """
 
 from __future__ import annotations
@@ -82,6 +85,19 @@ def delta_env(ds: str) -> str:
     return f"ERASED='{' '.join(erased)}' DELETE='{' '.join(today)}' PURGE={int(purge)}"
 
 
+def iceberg_env(ds: str) -> str:
+    """The orders job's environment for the day *ds*, from the scenario's `iceberg`
+    lines: every customer erased so far, those deleted today, and whether it expires
+    the tables' snapshots (qedro-lab#10)."""
+    day = (date.fromisoformat(ds) - generate.START).days + 1
+    scenario = yaml.safe_load(Path("/lab/scenario.yaml").read_text()) or []
+    steps = [s for s in scenario if "iceberg" in s]
+    erased = [s["iceberg"]["delete"] for s in steps if "delete" in s["iceberg"] and s["day"] <= day]
+    today = [s["iceberg"]["delete"] for s in steps if "delete" in s["iceberg"] and s["day"] == day]
+    expire = any(s["iceberg"].get("expire") and s["day"] == day for s in steps)
+    return f"ERASED='{' '.join(erased)}' DELETE='{' '.join(today)}' EXPIRE={int(expire)}"
+
+
 def load_raw(logical_date: datetime, **_: object) -> None:
     """Write the day's raw files and load each into `raw.<table>`, replacing it."""
     day = (logical_date.date() - generate.START).days + 1
@@ -111,7 +127,11 @@ with DAG(
     schedule=None,
     catchup=False,
     tags=["acme"],
-    user_defined_macros={"dbt_exclude": dbt_exclude, "delta_env": delta_env},
+    user_defined_macros={
+        "dbt_exclude": dbt_exclude,
+        "delta_env": delta_env,
+        "iceberg_env": iceberg_env,
+    },
 ):
     load = PythonOperator(
         task_id="load_raw",
@@ -181,9 +201,13 @@ with DAG(
 
     # Spark's Java client takes its OpenLineage settings from the job, not from
     # openlineage.yml (lab/jobs/orders_lakehouse.py); the parent comes as for dbt-ol.
+    # DS names the day's metadata export (qedro-lab#10).
     lakehouse = BashOperator(
         task_id="orders_lakehouse",
-        bash_command=f"{PARENT} /opt/spark/bin/python /lab/jobs/orders_lakehouse.py",
+        bash_command=(
+            f"{PARENT} DS={{{{ ds }}}} {{{{ iceberg_env(ds) }}}} "
+            "/opt/spark/bin/python /lab/jobs/orders_lakehouse.py"
+        ),
         append_env=True,
     )
 

@@ -392,7 +392,7 @@
         "no purpose declared",
         "no legal basis declared"
       ],
-      "job": "acme/acme_orders_lakehouse.atomic_replace_table_as_select.acme_orders",
+      "job": "acme/acme_orders_lakehouse.append_data.lake_acme_orders",
       "legal_basis": {
         "provenance": "absent",
         "value": ""
@@ -402,7 +402,8 @@
         "value": ""
       },
       "reads": [
-        "file:///warehouse/raw/orders.csv"
+        "file:///warehouse/raw/orders.csv",
+        "http://iceberg-rest:8181/acme.orders"
       ],
       "unclassified": [
         "file:///warehouse/raw/orders.csv",
@@ -470,6 +471,30 @@
         "no purpose declared",
         "no legal basis declared"
       ],
+      "job": "acme/acme_orders_lakehouse.create_table.acme_orders",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [],
+      "unclassified": [
+        "http://iceberg-rest:8181/acme.orders"
+      ],
+      "writes": [
+        "http://iceberg-rest:8181/acme.orders"
+      ]
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
       "job": "acme/acme_orders_lakehouse.deserialize_to_object",
       "legal_basis": {
         "provenance": "absent",
@@ -486,33 +511,6 @@
         "file:///warehouse/raw/orders.csv"
       ],
       "writes": []
-    },
-    {
-      "classification": [],
-      "domain": "acme",
-      "gaps": [
-        "no purpose declared",
-        "no legal basis declared"
-      ],
-      "job": "acme/acme_orders_lakehouse.overwrite_by_expression.lake_acme_orders",
-      "legal_basis": {
-        "provenance": "absent",
-        "value": ""
-      },
-      "purpose": {
-        "provenance": "absent",
-        "value": ""
-      },
-      "reads": [
-        "file:///warehouse/raw/orders.csv"
-      ],
-      "unclassified": [
-        "file:///warehouse/raw/orders.csv",
-        "http://iceberg-rest:8181/acme.orders"
-      ],
-      "writes": [
-        "http://iceberg-rest:8181/acme.orders"
-      ]
     },
     {
       "classification": [],
@@ -539,6 +537,32 @@
       ],
       "writes": [
         "http://iceberg-rest:8181/acme.orders_daily"
+      ]
+    },
+    {
+      "classification": [],
+      "domain": "acme",
+      "gaps": [
+        "no purpose declared",
+        "no legal basis declared"
+      ],
+      "job": "acme/acme_orders_lakehouse.replace_data.lake_acme_orders",
+      "legal_basis": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "purpose": {
+        "provenance": "absent",
+        "value": ""
+      },
+      "reads": [
+        "http://iceberg-rest:8181/acme.orders"
+      ],
+      "unclassified": [
+        "http://iceberg-rest:8181/acme.orders"
+      ],
+      "writes": [
+        "http://iceberg-rest:8181/acme.orders"
       ]
     },
     {
@@ -886,7 +910,7 @@
   "earned": "every activity stands on emitted evidence",
   "reasons": [
     "5 jobs read and write no datasets, and nothing says whether they process personal data: `acme/acme_customers_lakehouse.command_result`, `acme/acme_customers_lakehouse.execute_delete_command`, `acme/acme_customers_lakehouse.execute_delta_reorg_table_command`, `acme/acme_customers_lakehouse.execute_describe_delta_history_command`, `acme/acme_customers_lakehouse.execute_vacuum_table_command` \u2014 a rule in the mapping file can give a purpose and legal basis, or leave a job out with `out_of_scope`",
-    "6 of 24 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven",
-    "11 of 24 activities have no purpose or no legal basis from any source"
+    "6 of 25 activities rely on the mapping file rather than on an emitted facet, so those entries are asserted rather than proven",
+    "12 of 25 activities have no purpose or no legal basis from any source"
   ]
 }

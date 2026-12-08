@@ -23,9 +23,9 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Apache Airflow with its OpenLineage provider | 3.4.0, provider 2.21.0 | ACME's daily DAG |
 | dbt-core with dbt-postgres, through `dbt-ol` | 1.12.7, 1.11.0, openlineage-dbt 1.55.0 | ACME's CRM and billing models, run from the DAG |
 | art30-emit | 0.3.0 | a task that emits its own purpose and legal basis, and the fund feed's jobs with the code each ran |
-| Spark with openlineage-spark, in a venv of its own | 4.1.4 on Java 21, openlineage-spark 1.55.0 | ACME's lakehouse jobs: the day's orders into Iceberg tables, one read into the other, and the customers into a Delta table whose history is exported each day, and a report by city read from that table |
+| Spark with openlineage-spark, in a venv of its own | 4.1.4 on Java 21, openlineage-spark 1.55.0 | ACME's lakehouse jobs: the day's orders into Iceberg tables, one read into the other, with each table's metadata exported each day, and the customers into a Delta table whose history is exported each day, and a report by city read from that table |
 | Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
-| Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3 |
+| Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3; day 8 deletes a customer's orders from `acme.orders` (#10) |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
 | qedro, with its PDF extra | 0.42.0 | the reader under test, and what `lab records` writes with |
 
@@ -50,7 +50,8 @@ a README naming its versions: `tests/fixtures/dbt-snowflake-1.12`, with the acco
 own tag views and `ACCESS_HISTORY` beside it (cordata-tech/qedro#78), from the probe in
 `cordata/snowflake-dbt-probe`. Databricks' Unity Catalog names come from real captures
 the same way (cordata-tech/qedro#77); the lab's Delta job stands in for its table
-history (#1).
+history (#1), and its Iceberg job for a table whose snapshots qedro reads from the
+catalog's metadata (#10).
 
 ## Running it
 
@@ -152,8 +153,8 @@ read it, so another situation is one more line:
 | 3 | 2026-11-04 | Max Mustermann sends the Art. 30 record for sign-off; Erika Mustermann approves it | `ropa.json` approved, by a second person |
 | 6 | 2026-11-07 | a new dbt model, `crm_customer_segments`, scores customers by spend | `status.json`: the signed record is stale, with one new activity |
 | 7 | 2026-11-08 | Max regenerates | `ropa.next.json` beside it, for sign-off, naming the new activity; `ropa.diff.json` says what changed since the approved version |
-| 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out, and the customers job deletes `C0001` from the Delta table | `erasure.json` names `billing_invoices` as not written since; `erasure-delta.json` takes the erasure's instant from that `DELETE` in the table's history, and says the row is still in the table's files, marked by a deletion vector, with no purge since, so the mark is withheld although the report was rebuilt after the `DELETE` |
-| 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record; the customers job purges and vacuums the Delta table | `ropa.json` approved again; the erasure has reached everything; `erasure-delta.json` says the files from before are gone and, with the report rebuilt since, earns the mark |
+| 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out, the customers job deletes `C0001` from the Delta table, and the orders job deletes `C0001`'s orders from the Iceberg table `acme.orders` | `erasure.json` names `billing_invoices` as not written since; `erasure-delta.json` takes the erasure's instant from that `DELETE` in the table's history, and says the row is still in the table's files, marked by a deletion vector, with no purge since, so the mark is withheld although the report was rebuilt after the `DELETE`; `erasure-iceberg.json` takes the instant from the `DELETE`'s snapshot in the table's metadata, and withholds the mark because `acme.orders` and `acme.orders_daily` still keep snapshots from before it |
+| 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record; the customers job purges and vacuums the Delta table, and the orders job expires both Iceberg tables' snapshots from before the `DELETE` | `ropa.json` approved again; the erasure has reached everything; `erasure-delta.json` says the files from before are gone and, with the report rebuilt since, earns the mark; `erasure-iceberg.json` finds no snapshot from before the `DELETE` in either table and earns it too |
 | 10 | 2026-11-11 | finance reclassifies `daily_revenue` from invoicing to financial reporting | the approved record is stale on that activity's purpose and legal basis |
 | 11 | 2026-11-12 | Erika regenerates | `ropa.next.json` for sign-off, prepared by Erika, with `ropa.diff.json` |
 | 12 | 2026-11-13 | four eyes switched off; Erika approves her own version | `ropa.json` approved with no second person |
@@ -329,6 +330,24 @@ Adding Spark (#8) found six more:
   the mark on day 9, when the report has been rebuilt since the `DELETE` and the history
   shows the files gone, and withholds it on day 8, when the deletion vector still marks
   the row in the table's files.
+- **The Java client's S3 transport overwrites an event that shares a millisecond with
+  another.** It names each object after the event's time in epoch milliseconds
+  (`<fileNamePrefix><millis>.json`, openlineage-java 1.55.0). On day 1 of both runs of
+  #10 (2026-12-08 and 2026-12-09), the Iceberg job's first `MERGE` sent two `RUNNING`
+  events of one run with the same `eventTime`, one from Spark's job start and one from
+  the SQL execution, and S3 kept only the second, so it held one event fewer than the
+  directory, Marquez and Kafka (1,178 of 1,179 the first time). Nothing logged an
+  error. `lab check` now expects one
+  Spark event per millisecond in S3, prints how many the object names overwrote, and
+  still fails on any other difference.
+- **Expiring an Iceberg table's snapshots up to the present also expires the snapshot
+  that dates the erasure.** In the same run the orders job expired both tables with
+  `older_than` a second ahead and `retain_last => 1`, which removed the `DELETE`'s
+  `overwrite` snapshot with all those before it. From day 9 on, `erasure-iceberg.json`
+  found no snapshot from before the erasure in either table, but could take the
+  erasure's instant only from `--since`, and withheld the mark for that. The job now
+  expires only the snapshots older than the `DELETE`'s commit, so the table keeps the
+  one qedro dates the erasure by.
 
 ## What comes next
 
@@ -336,11 +355,6 @@ Adding Spark (#8) found six more:
   BigQuery joins, decided when a design partner needs it. Spark writing through a
   catalog is #8's, done; Delta with its history is `customers_lakehouse`; Snowflake is
   captured from a trial account (above).
-- Iceberg's snapshots, day by day, as `customers_lakehouse` does for Delta. qedro reads
-  an Iceberg table's `metadata.json` with `--table-metadata` since 0.37.0
-  (cordata-tech/qedro#75), tested against one capture; the lab's `acme.orders` is the
-  table to delete a customer's orders from on a scenario day, expire its snapshots on a
-  later one, and export its metadata each day for an `erasure-iceberg.json`.
 
 ## Licence
 

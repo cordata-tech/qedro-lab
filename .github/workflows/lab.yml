@@ -63,9 +63,13 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lab-events
+          # With the Delta history and the Iceberg metadata the jobs export each day,
+          # so a day's erasure records can be built again from the artifact (#10).
           path: |
             events/directory/
             events/funds/
+            events/delta-history/
+            events/iceberg-metadata/
             summary.json
           retention-days: 14
 

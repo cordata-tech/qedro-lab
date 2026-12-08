@@ -1,9 +1,30 @@
 """ACME's lakehouse: the day's orders into Iceberg tables, through the REST catalog.
 
 Run by the DAG's `orders_lakehouse` task with Spark 4.1 and openlineage-spark
-(qedro-lab#8). It reads the orders CSV `load_raw` wrote, writes `acme.orders` and
-reads that into `acme.orders_daily`, so one table is read into the other, as on
-Databricks. Both are Iceberg tables in the lab's S3, named by the catalog.
+(qedro-lab#8). It reads the orders CSV `load_raw` wrote, adds the day's new orders to
+`acme.orders` and rebuilds `acme.orders_daily` from that table, so one table is read
+into the other, as on Databricks. Both are Iceberg tables in the lab's S3, named by
+the catalog.
+
+`acme.orders` is kept incrementally, created once and given each day's new orders by
+a `MERGE`, so that an erasure from it is a `DELETE` Iceberg records as one (#10).
+Rebuilt from the CSV every day, as it was before, an erasure would only be a row
+left out, which Iceberg records as a replace that deletes nothing, and qedro would
+find no instant in the metadata. The scenario's `iceberg` lines erase a customer:
+`delete` on one day, a `DELETE` of their orders, which Iceberg's default
+copy-on-write commits as an `overwrite` snapshot whose summary counts the rows; and
+`expire` on a later one, `expire_snapshots` on both tables of everything older than
+the `DELETE`'s commit, after which neither keeps a snapshot from before it and
+`acme.orders` still keeps the `DELETE`'s own, which dates the erasure. A customer
+erased is never added back, although the generator keeps giving them orders. The DAG
+passes those lines as ERASED, DELETE and EXPIRE, as it does the `delta` lines for the
+customers job.
+
+After the day's writes the job exports each table's metadata as the REST catalog
+serves it (`GET /v1/namespaces/acme/tables/<table>`, the response's `metadata`) to
+/events/iceberg-metadata/<date>/acme.<table>.metadata.json, for
+`qedro erasure --table-metadata` (cordata-tech/qedro#75, #91), which matches each file
+to its table by `location`.
 
 The listener sends its events through the Java client, which cannot read
 openlineage.yml, so its transports are in openlineage-spark.yml beside it, named by
@@ -18,7 +39,11 @@ runs from the DAG run through the task to the Spark application.
 
 from __future__ import annotations
 
+import json
 import os
+import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -27,6 +52,9 @@ from pyspark.sql import functions as F
 #: picks the job's events out by it.
 APP = "acme_orders_lakehouse"
 ORDERS = "/warehouse/raw/orders.csv"
+TABLES = ("orders", "orders_daily")
+CATALOG = "http://iceberg-rest:8181"
+METADATA = Path("/events/iceberg-metadata")
 #: Where the directory transport appends; counted before and after the run.
 EVENTS = "/events/directory/spark.jsonl"
 #: The Java client's transports (openlineage.yml is the Python client's).
@@ -67,7 +95,37 @@ def _lines(path: str) -> int:
         return 0
 
 
+def _ids(variable: str) -> list[str]:
+    """Customer ids from a space-separated environment variable the DAG sets."""
+    return os.environ.get(variable, "").split()
+
+
+def _erased_at(spark: SparkSession) -> str:
+    """When `acme.orders`' latest snapshot that removed rows was committed, as a UTC
+    TIMESTAMP literal: epoch milliseconds from Spark, so the session's time zone
+    plays no part, and the offset in the literal says UTC."""
+    row = spark.sql(
+        "SELECT unix_millis(max(committed_at)) FROM lake.acme.orders.snapshots "
+        "WHERE operation IN ('overwrite', 'delete')"
+    ).first()
+    if row is None or row[0] is None:
+        raise SystemExit("EXPIRE without a DELETE before it: acme.orders removed no rows")
+    at = datetime.fromtimestamp(row[0] // 1000, UTC)
+    return at.strftime("%Y-%m-%d %H:%M:%S.") + f"{row[0] % 1000:03d}+00:00"
+
+
+def _export(ds: str) -> None:
+    for table in TABLES:
+        with urllib.request.urlopen(f"{CATALOG}/v1/namespaces/acme/tables/{table}") as r:
+            metadata = json.load(r)["metadata"]
+        path = METADATA / ds / f"acme.{table}.metadata.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+
+
 def main() -> None:
+    ds = os.environ["DS"]
+    erased, deleting, expire = _ids("ERASED"), _ids("DELETE"), os.environ.get("EXPIRE") == "1"
     # Read by the JVM pyspark starts, which inherits this process's environment.
     os.environ["OPENLINEAGE_CONFIG"] = CONFIG
     before = _lines(EVENTS)
@@ -95,8 +153,30 @@ def main() -> None:
     spark = _lineage(builder).getOrCreate()
 
     spark.sql("CREATE NAMESPACE IF NOT EXISTS lake.acme")
-    orders = spark.read.option("header", True).csv(ORDERS)
-    orders.writeTo("lake.acme.orders").createOrReplace()
+    # The CSV's columns, all strings, as the table had them when it was rebuilt from
+    # the CSV each day.
+    spark.sql(
+        """
+        CREATE TABLE IF NOT EXISTS lake.acme.orders
+          (order_id STRING, customer_id STRING, amount_eur STRING, ordered_on STRING)
+        USING iceberg
+        """
+    )
+    spark.read.option("header", True).csv(ORDERS).createOrReplaceTempView("today")
+    gone = ", ".join(f"'{c}'" for c in erased) or "''"
+    # The CSV holds every order to date; the MERGE adds those the table does not hold,
+    # never one from a customer the scenario erased.
+    spark.sql(
+        f"""
+        MERGE INTO lake.acme.orders t
+        USING (SELECT * FROM today WHERE customer_id NOT IN ({gone})) s
+        ON t.order_id = s.order_id
+        WHEN NOT MATCHED THEN INSERT *
+        """
+    )
+    if deleting:
+        listed = ", ".join(f"'{c}'" for c in deleting)
+        spark.sql(f"DELETE FROM lake.acme.orders WHERE customer_id IN ({listed})")
     daily = (
         spark.table("lake.acme.orders")
         .groupBy("ordered_on")
@@ -106,6 +186,20 @@ def main() -> None:
         )
     )
     daily.writeTo("lake.acme.orders_daily").createOrReplace()
+    if expire:
+        # Every snapshot older than the erasure's commit, on both tables, and none
+        # after it: the commit's own snapshot is what shows qedro when the rows went.
+        # Expiring up to now, as the first run of #10 did, removed it too, and qedro
+        # could then only take the instant from --since and withheld the mark.
+        # expire_snapshots removes the snapshots strictly older than older_than, and
+        # the files only they referenced, so remove_orphan_files is not needed.
+        older_than = _erased_at(spark)
+        for table in TABLES:
+            spark.sql(
+                f"CALL lake.system.expire_snapshots(table => 'acme.{table}', "
+                f"older_than => TIMESTAMP '{older_than}', retain_last => 1)"
+            )
+    _export(ds)
     spark.stop()
     # The listener logs a transport it cannot build and carries on, so a run can
     # succeed and send nothing; that is a failure here, with Spark's log above it.

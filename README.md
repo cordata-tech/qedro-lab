@@ -80,7 +80,9 @@ in. Every day has a `status.json`, which lists the day's documents for the conso
 find (qedro 0.32.0) and, once a record is signed, says whether it still matches the
 day's lineage. Each day is its own directory, so any day can be opened again, and
 `records/latest` links to the newest: a console pointed at it shows the next day on
-its next reload.
+its next reload. [cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/) is the
+console over the last day of one green run on `main`, rebuilt at each qedro release, and
+its notice names the run, the lab commit and the qedro version.
 
 Airflow's UI is then at <http://127.0.0.1:8080>, with the password `airflow standalone`
 prints in its log. A quicker mode runs each day in one process with `airflow dags

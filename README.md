@@ -27,7 +27,7 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3; day 8 deletes a customer's orders from `acme.orders` (#10) |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
-| qedro, with its PDF extra | 0.42.0 | the reader under test, and what `lab records` writes with |
+| qedro, with its PDF extra | 0.44.0 | the reader under test, and what `lab records` writes with |
 
 Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
 composite transport sends each event to all six destinations. That is the

@@ -27,7 +27,8 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3; day 8 deletes a customer's orders from `acme.orders` (#10) |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
-| qedro, with its PDF extra | 0.44.0 | the reader under test, and what `lab records` writes with |
+| qedro, with its PDF extra | 0.46.0 | the reader under test, and what `lab records` writes with |
+| OpenSSH's `ssh-keygen`, from Debian trixie | trixie's `openssh-client` | the keys people sign their sign-offs with, and what qedro checks the signatures with |
 
 Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
 composite transport sends each event to all six destinations. That is the
@@ -152,14 +153,14 @@ read it, so another situation is one more line:
 
 | Day | Date | What happens | What the records show |
 |---|---|---|---|
-| 3 | 2026-11-04 | Max Mustermann sends the Art. 30 record for sign-off; Erika Mustermann approves it | `ropa.json` approved, by a second person |
+| 3 | 2026-11-04 | Max Mustermann sends the Art. 30 record for sign-off; Erika Mustermann approves it, each signing with their own SSH key | `ropa.json` approved, by a second person, with both signatures verified |
 | 6 | 2026-11-07 | a new dbt model, `crm_customer_segments`, scores customers by spend | `status.json`: the signed record is stale, with one new activity |
 | 7 | 2026-11-08 | Max regenerates | `ropa.next.json` beside it, for sign-off, naming the new activity; `ropa.diff.json` says what changed since the approved version |
 | 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out, the customers job deletes `C0001` from the Delta table, and the orders job deletes `C0001`'s orders from the Iceberg table `acme.orders` | `erasure.json` names `billing_invoices` as not written since; `erasure-delta.json` takes the erasure's instant from that `DELETE` in the table's history, and says the row is still in the table's files, marked by a deletion vector, with no purge since, so the mark is withheld although the report was rebuilt after the `DELETE`; `erasure-iceberg.json` takes the instant from the `DELETE`'s snapshot in the table's metadata, and withholds the mark because `acme.orders` and `acme.orders_daily` still keep snapshots from before it |
-| 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record; the customers job purges and vacuums the Delta table, and the orders job expires both Iceberg tables' snapshots from before the `DELETE` | `ropa.json` approved again; the erasure has reached everything; `erasure-delta.json` says the files from before are gone and, with the report rebuilt since, earns the mark; `erasure-iceberg.json` finds no snapshot from before the `DELETE` in either table and earns it too |
+| 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record, signing from a new laptop whose key nobody has added to the allowed-signers file; the customers job purges and vacuums the Delta table, and the orders job expires both Iceberg tables' snapshots from before the `DELETE` | `ropa.json` approved again, its approval's signature not verifying until day 12 replaces it; the erasure has reached everything; `erasure-delta.json` says the files from before are gone and, with the report rebuilt since, earns the mark; `erasure-iceberg.json` finds no snapshot from before the `DELETE` in either table and earns it too |
 | 10 | 2026-11-11 | finance reclassifies `daily_revenue` from invoicing to financial reporting | the approved record is stale on that activity's purpose and legal basis |
 | 11 | 2026-11-12 | Erika regenerates | `ropa.next.json` for sign-off, prepared by Erika, with `ropa.diff.json` |
-| 12 | 2026-11-13 | four eyes switched off; Erika approves her own version | `ropa.json` approved with no second person |
+| 12 | 2026-11-13 | four eyes switched off; Erika approves her own version, with her listed key | `ropa.json` approved with no second person, the approval's signature verified |
 
 Once signed, a record is kept as it was signed, as it would be in the repository a DPO
 works in: `lab records` builds it again only from the window and `qedro.yaml` it was
@@ -168,6 +169,14 @@ where its sign-off stands, and `status.json` compares it with that night's linea
 Since qedro 0.31.0 each change `status.json` reports carries its cause, from the
 events before and after the sign-off. Each day's directory holds the `qedro.yaml` it
 used.
+
+A `sign` line with a `key` signs the entry with that person's SSH key
+(cordata-tech/qedro#72). `lab records` makes the keys with `ssh-keygen` the first time
+it needs them, under `events/keys/`, which neither the repository nor a CI artifact
+holds, so no private key leaves the run. Each day's directory holds an
+`allowed_signers` file listing Max's and Erika's public keys, and its `qedro.yaml`
+names it, so every signed entry is checked. A request written by `--regenerate` is not
+signed, since `qedro status` takes no key.
 
 ## The fund feed: a pilot rehearsed
 

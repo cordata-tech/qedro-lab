@@ -381,6 +381,39 @@ FUND_DOCUMENT = "s3://funds/reports/kid/MF0002.pdf"
 #: `.json`, so a console reading the directory does not take it for a record.
 FROZEN = ".frozen.yaml"
 
+#: The SSH keys people sign with (cordata-tech/qedro#72), made on first use and kept
+#: under events/, which no artifact uploads whole, so no private key leaves the run.
+KEYS = Path(os.environ.get("LAB_KEYS", "/events/keys"))
+
+#: Whose each key is, as the allowed-signers file names them. A key missing here is
+#: one nobody added to the file, so a signature made with it does not verify.
+SIGNERS = {"max": "max@acme.example", "erika": "erika@acme.example"}
+
+#: Beside each day's records: the allowed-signers file that day's `qedro.yaml` names.
+ALLOWED_SIGNERS = "allowed_signers"
+
+
+def _signing_key(name: str) -> Path:
+    """The private key *name* signs with, made with ssh-keygen the first time."""
+    key = KEYS / name
+    if not key.exists():
+        KEYS.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(key)],
+            check=True,
+        )
+    return key
+
+
+def _allowed_signers(target: Path) -> None:
+    """Write the allowed-signers file beside *target*'s records: each person in
+    `SIGNERS` with the public half of their key, for qedro's sign-off namespace."""
+    lines = []
+    for name, identity in SIGNERS.items():
+        public = _signing_key(name).with_suffix(".pub").read_text().split()[:2]
+        lines.append(f'{identity} namespaces="qedro-signoff" {" ".join(public)}\n')
+    (target / ALLOWED_SIGNERS).write_text("".join(lines))
+
 
 def _day(day: int) -> tuple[str, str, str]:
     """The logical date of day *day*, and the first and last event of its DAG run.
@@ -453,8 +486,11 @@ def _merge(into: dict, change: dict) -> None:
 def _config(day: int, target: Path) -> Path:
     """qedro.yaml as it stands on *day*: lab/qedro.yaml with every `map` and `config`
     line up to that day applied, written beside the day's records so each record
-    names the configuration it was built with."""
+    names the configuration it was built with. It names the allowed-signers file
+    written beside it, so each signed sign-off entry is checked (qedro#72)."""
     config = yaml.safe_load(CONFIG.read_text())
+    config.setdefault("signoff", {})["allowed_signers"] = ALLOWED_SIGNERS
+    _allowed_signers(target)
     for step in _steps():
         if step["day"] <= day:
             _merge(config, {"jobs": step.get("map", {}), **step.get("config", {})})
@@ -570,6 +606,7 @@ def records(day: int) -> None:
             file = f"{sign['record']}.json"
             frozen.setdefault(file, fresh.get(file, []))
             note = ["--note", sign["note"]] if "note" in sign else []
+            key = ["--key", str(_signing_key(sign["key"]))] if "key" in sign else []
             _write(
                 "sign",
                 str(target / file),
@@ -578,6 +615,7 @@ def records(day: int) -> None:
                 "--state",
                 sign["state"],
                 *note,
+                *key,
                 "--config",
                 str(config),
             )

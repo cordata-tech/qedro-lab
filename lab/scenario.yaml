@@ -10,12 +10,15 @@
 # - `lab records --day N` reads the rest. `map` and `config` change qedro.yaml from
 #   that day on; `erase` requests an erasure that morning; `sign`, `regenerate` and
 #   `promote` are what people do after the day's records are written, in this order.
+#   A `sign` with a `key` signs the entry with that person's SSH key, which each day's
+#   allowed-signers file lists for `max` and `erika` (cordata-tech/qedro#72).
 
 # Max prepares the record and sends it for sign-off; Erika, a second person, approves.
+# Both sign with their own keys, so each entry's signature is verified.
 - day: 3
-  sign: {record: ropa, as: Max Mustermann, state: for sign-off}
+  sign: {record: ropa, as: Max Mustermann, state: for sign-off, key: max}
 - day: 3
-  sign: {record: ropa, as: Erika Mustermann, state: approved, note: reviewed with the data team}
+  sign: {record: ropa, as: Erika Mustermann, state: approved, note: reviewed with the data team, key: erika}
 
 # The fund feed's provider leaves MF0002's institutional share class out of the day's
 # price file. The check reports that every share class has a price as failed, and
@@ -62,9 +65,11 @@
 - day: 9
   iceberg: {expire: true}
 
-# Erika approves the regenerated version, and it replaces the record in force.
+# Erika approves the regenerated version, and it replaces the record in force. She
+# signs from a new laptop whose key nobody has added to the allowed-signers file, so
+# the approval's signature does not verify until a later approval replaces it.
 - day: 9
-  sign: {record: ropa.next, as: Erika Mustermann, state: approved}
+  sign: {record: ropa.next, as: Erika Mustermann, state: approved, key: erika-laptop}
 - day: 9
   promote: {record: ropa}
 
@@ -76,11 +81,12 @@
 
 # Erika regenerates this time, and with four eyes switched off for the week of
 # holidays, approves her own version: the record says no second person approved it.
+# She signs with her listed key again, so this approval's signature is verified.
 - day: 11
   regenerate: {as: Erika Mustermann}
 - day: 12
   config: {signoff: {four_eyes: false}}
 - day: 12
-  sign: {record: ropa.next, as: Erika Mustermann, state: approved}
+  sign: {record: ropa.next, as: Erika Mustermann, state: approved, key: erika}
 - day: 12
   promote: {record: ropa}

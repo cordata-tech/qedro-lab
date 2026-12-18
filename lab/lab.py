@@ -648,6 +648,20 @@ def records(day: int) -> None:
             _build(target, file, args)
     (target / FROZEN).write_text(yaml.safe_dump(frozen, sort_keys=True))
 
+    # What each rule and default in the day's qedro.yaml governs, and which of the
+    # records above an edit to it would reopen (cordata-tech/qedro#50, 0.52.0), after
+    # the day's sign-offs so it reads their states. The console's Rules page shows it.
+    _write(
+        "rules",
+        source,
+        *window,
+        "--records",
+        str(target),
+        "--format",
+        "json",
+        "--out",
+        str(target / "rules.json"),
+    )
     # Before the index, so the index lists the comparison it writes.
     _compare(target)
     # Every day, signed or not: status.json is also the index of the day's

@@ -607,13 +607,18 @@ def records(day: int) -> None:
             frozen.setdefault(file, fresh.get(file, []))
             note = ["--note", sign["note"]] if "note" in sign else []
             key = ["--key", str(_signing_key(sign["key"]))] if "key" in sign else []
+            # `fields` approves flagged fields one by one and leaves the record's state
+            # as it is (cordata-tech/qedro#41, 0.54.0); `state` moves the record.
+            if "fields" in sign:
+                what = [arg for name in sign["fields"] for arg in ("--field", name)]
+            else:
+                what = ["--state", sign["state"]]
             _write(
                 "sign",
                 str(target / file),
                 "--as",
                 sign["as"],
-                "--state",
-                sign["state"],
+                *what,
                 *note,
                 *key,
                 "--config",

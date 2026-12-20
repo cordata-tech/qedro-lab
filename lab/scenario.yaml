@@ -11,7 +11,10 @@
 #   that day on; `erase` requests an erasure that morning; `sign`, `regenerate` and
 #   `promote` are what people do after the day's records are written, in this order.
 #   A `sign` with a `key` signs the entry with that person's SSH key, which each day's
-#   allowed-signers file lists for `max` and `erika` (cordata-tech/qedro#72).
+#   allowed-signers file lists for `max` and `erika` (cordata-tech/qedro#72). A `sign`
+#   with `fields` instead of `state` approves those flagged fields one by one, named as
+#   the record's field review names them, and leaves the record's state as it is
+#   (cordata-tech/qedro#41).
 
 # Max prepares the record and sends it for sign-off; Erika, a second person, approves.
 # Both sign with their own keys, so each entry's signature is verified.
@@ -19,6 +22,23 @@
   sign: {record: ropa, as: Max Mustermann, state: for sign-off, key: max}
 - day: 3
   sign: {record: ropa, as: Erika Mustermann, state: approved, note: reviewed with the data team, key: erika}
+
+# Erika also approves four fields that rest on the mapping file rather than on what
+# the jobs emit: the purpose and legal basis of the billing invoices and of the daily
+# revenue figure. Each approval holds its own field's value, so once day 12's version
+# is in force, finance's reclassification on day 10 has left the daily revenue
+# figure's two approvals behind, and the billing invoices' two still hold.
+- day: 3
+  sign:
+    record: ropa
+    as: Erika Mustermann
+    fields:
+      - acme/acme.marts.acme.billing_invoices:purpose
+      - acme/acme.marts.acme.billing_invoices:legal_basis
+      - acme/acme_daily.daily_revenue:purpose
+      - acme/acme_daily.daily_revenue:legal_basis
+    note: checked against the finance team's register
+    key: erika
 
 # The fund feed's provider leaves MF0002's institutional share class out of the day's
 # price file. The check reports that every share class has a price as failed, and

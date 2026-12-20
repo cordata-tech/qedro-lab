@@ -156,14 +156,14 @@ read it, so another situation is one more line:
 
 | Day | Date | What happens | What the records show |
 |---|---|---|---|
-| 3 | 2026-11-04 | Max Mustermann sends the Art. 30 record for sign-off; Erika Mustermann approves it, each signing with their own SSH key | `ropa.json` approved, by a second person, with both signatures verified |
+| 3 | 2026-11-04 | Max Mustermann sends the Art. 30 record for sign-off; Erika Mustermann approves it, each signing with their own SSH key; Erika also approves, one by one, the purpose and legal basis of `billing_invoices` and of `daily_revenue`, which come from the mapping file | `ropa.json` approved, by a second person, with both signatures verified; its field review counts four of the flagged fields approved |
 | 6 | 2026-11-07 | a new dbt model, `crm_customer_segments`, scores customers by spend | `status.json`: the signed record is stale, with one new activity |
 | 7 | 2026-11-08 | Max regenerates | `ropa.next.json` beside it, for sign-off, naming the new activity; `ropa.diff.json` says what changed since the approved version |
 | 8 | 2026-11-09 | a customer's erasure is requested; that day's dbt run leaves `billing_invoices` out, the customers job deletes `C0001` from the Delta table, and the orders job deletes `C0001`'s orders from the Iceberg table `acme.orders` | `erasure.json` names `billing_invoices` as not written since; `erasure-delta.json` takes the erasure's instant from that `DELETE` in the table's history, and says the row is still in the table's files, marked by a deletion vector, with no purge since, so the mark is withheld although the report was rebuilt after the `DELETE`; `erasure-iceberg.json` takes the instant from the `DELETE`'s snapshot in the table's metadata, and withholds the mark because `acme.orders` and `acme.orders_daily` still keep snapshots from before it |
 | 9 | 2026-11-10 | Erika approves the regenerated version, which replaces the record, signing from a new laptop whose key nobody has added to the allowed-signers file; the customers job purges and vacuums the Delta table, and the orders job expires both Iceberg tables' snapshots from before the `DELETE` | `ropa.json` approved again, its approval's signature not verifying until day 12 replaces it; the erasure has reached everything; `erasure-delta.json` says the files from before are gone and, with the report rebuilt since, earns the mark; `erasure-iceberg.json` finds no snapshot from before the `DELETE` in either table and earns it too |
 | 10 | 2026-11-11 | finance reclassifies `daily_revenue` from invoicing to financial reporting | the approved record is stale on that activity's purpose and legal basis |
 | 11 | 2026-11-12 | Erika regenerates | `ropa.next.json` for sign-off, prepared by Erika, with `ropa.diff.json` |
-| 12 | 2026-11-13 | four eyes switched off; Erika approves her own version, with her listed key | `ropa.json` approved with no second person, the approval's signature verified |
+| 12 | 2026-11-13 | four eyes switched off; Erika approves her own version, with her listed key | `ropa.json` approved with no second person, the approval's signature verified; in its field review the billing invoices' two approvals still hold, and `daily_revenue`'s purpose and legal basis are no longer approved, because the values Erika approved on day 3 have changed |
 
 Once signed, a record is kept as it was signed, as it would be in the repository a DPO
 works in: `lab records` builds it again only from the window and `qedro.yaml` it was
@@ -180,6 +180,12 @@ holds, so no private key leaves the run. Each day's directory holds an
 `allowed_signers` file listing Max's and Erika's public keys, and its `qedro.yaml`
 names it, so every signed entry is checked. A request written by `--regenerate` is not
 signed, since `qedro status` takes no key.
+
+A `sign` line with `fields` instead of `state` runs `qedro sign --field` for each field
+it names (cordata-tech/qedro#41, 0.54.0): it approves those flagged fields one by one
+and leaves the record's state as it is. A regenerated version shares the record's
+sign-off file, and each field approval holds the SHA-256 of its own field, so it
+carries across regenerate and promote until that field's value changes.
 
 ## The fund feed: a pilot rehearsed
 

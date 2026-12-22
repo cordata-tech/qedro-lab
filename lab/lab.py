@@ -508,8 +508,7 @@ def _build(target: Path, file: str, args: list[str]) -> None:
     stem = file.removesuffix(".json")
     signoff = target / f"{stem.split('.')[0]}.signoff.json"
     extra = ["--signoff", str(signoff)] if signoff.exists() else []
-    # qedro writes no PDF of the assertion history yet (cordata-tech/qedro#37).
-    for suffix in ("json", "xlsx") if args[0] == "quality" else ("json", "pdf", "xlsx"):
+    for suffix in ("json", "pdf", "xlsx"):
         _write(*args, *extra, "--out", str(target / f"{stem}.{suffix}"))
 
 

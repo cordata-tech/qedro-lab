@@ -27,7 +27,7 @@ onwards in Musterstadt, 00000, and addresses at `.example`, as in `qedro demo`.
 | Delta Lake, in Spark | 4.4.1 (`delta-spark_4.1_2.13`, `delta-storage`) | the customers table, with deletion vectors, from which day 8 erases a customer (#1) |
 | Apache Iceberg's REST catalog | fixture 1.10.1, Iceberg 1.12.0 in Spark | the catalog the lakehouse tables are named by, with their files in S3; day 8 deletes a customer's orders from `acme.orders` (#10) |
 | pipeline-runtime, in a venv of its own | 0.2.12 | a second team's pipelines, emitting the `processing` facet, provenance and classification |
-| qedro, with its PDF extra | 0.55.0 | the reader under test, and what `lab records` writes with |
+| qedro, with its PDF extra | 0.56.0 | the reader under test, and what `lab records` writes with |
 | OpenSSH's `ssh-keygen`, from Debian trixie | trixie's `openssh-client` | the keys people sign their sign-offs with, and what qedro checks the signatures with |
 
 Every Python emitter uses one OpenLineage configuration, `lab/openlineage.yml`, whose
@@ -73,9 +73,8 @@ rm -rf events/* records/*                                # the events and record
 `lab records --day N` writes what a partner's nightly job would into `records/<date>/`:
 the Art. 30 record, the assertion history, the provenance of
 `acme.finance.daily_revenue` and the erasure of `acme.raw.customers` requested on the
-morning of that day, each as JSON, PDF and workbook (the assertion history has no PDF
-yet, cordata-tech/qedro#37). The day's window ends at that day's last event, so an
-earlier day can be written again later and say the same. Sign-off files are carried
+morning of that day, each as JSON, PDF and workbook. The day's window ends at that
+day's last event, so an earlier day can be written again later and say the same. Sign-off files are carried
 forward from the latest earlier day, as they would stay in the repository a DPO signs
 in. Every day has a `status.json`, which lists the day's documents for the console to
 find (qedro 0.32.0) and, once a record is signed, says whether it still matches the
